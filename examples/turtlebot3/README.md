@@ -19,7 +19,9 @@ bash examples/turtlebot3/run-turtlebot3.sh ros /tmp/turtlebot3-ros --gui
 
 Use a fresh directory per run. Omit `--gui` for headless simulation. The
 Raio application uses Gazebo Transport and TF2's standalone time buffer.
-Its navigation logic and motor commands execute in Raio nodes.
+Its navigation logic and motor commands execute in Raio nodes. The Raio
+launcher builds the Gazebo transport adapter against the Harmonic SDK in
+the provisioned environment.
 
 [The paired runner](paired.sh) runs three headless trials per stack.
 [The summary script](validation/summarize_runs.py) validates goal success
@@ -40,5 +42,6 @@ Their paths use the example's own follower and obstacle guard.
 
 - [turtlebot3_nav/](turtlebot3_nav) contains the live Raio graph, Gazebo transport, and mission logic.
 - [scripts/](scripts) contains the Raio Gazebo launcher and stock ROS 2 setup helpers.
+- [gazebo/](gazebo) contains the native Gazebo transport adapter used by the Raio launchers.
 - [raio-navigation2/](raio-navigation2) builds the native Nav2 package.
 - [validation/](validation) checks the live example and generates the measured results and graphs.

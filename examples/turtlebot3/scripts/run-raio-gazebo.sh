@@ -24,6 +24,10 @@ if [[ "$gui" == --gui ]]; then
     headless=false
 fi
 mkdir "$out"
+cmake -S "$root/gazebo" -B "$out/transport" -DCMAKE_BUILD_TYPE=Release \
+    > "$out/transport-build.log" 2>&1
+cmake --build "$out/transport" --parallel 2 >> "$out/transport-build.log" 2>&1
+export TURTLEBOT3_GAZEBO_LIBRARY="$out/transport/libturtlebot3_gazebo.so"
 export GZ_SIM_RESOURCE_PATH="$assets/models:/opt/ros/jazzy/share:${GZ_SIM_RESOURCE_PATH:-}"
 export GZ_PARTITION="raio-nav2-${out##*/}"
 xacro "$assets/worlds/tb3_sandbox.sdf.xacro" "headless:=$headless" > "$out/world.sdf"

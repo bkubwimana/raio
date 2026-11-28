@@ -3,14 +3,15 @@
 import argparse
 from collections import deque
 import json
-from math import atan2, dist, isfinite
+from math import dist, isfinite
 from pathlib import Path
-from threading import Lock
 from time import monotonic, time
 
 import raio
 
 from navigation import Controller, Grid, angle, map_pose
+from turtlebot3_nav.frames import NS, quaternion_yaw, stamp_ns
+from turtlebot3_nav.transport import GazeboLink
 
 TICK = raio.Time(50_000_000)
 STOP_DISTANCE = 0.26
@@ -24,75 +25,50 @@ def make_nodes(route, map_file, output, use_nav2=False):
 
         @raio.task
         async def exchange(self):
-            from gz.msgs10.laserscan_pb2 import LaserScan
-            from gz.msgs10.odometry_pb2 import Odometry
-            from gz.msgs10.twist_pb2 import Twist
-            from gz.transport13 import Node
-
-            bus = Node()
-            motor = bus.advertise("/cmd_vel", Twist)
-            lock = Lock()
             odometry = deque(maxlen=45)
-            scan = None
-
-            def receive_odom(message):
-                p, q = message.pose.position, message.pose.orientation
-                stamp = message.header.stamp
-                yaw = atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
-                with lock:
-                    odometry.append(((p.x, p.y, yaw), stamp.sec + stamp.nsec * 1e-9, monotonic()))
-
-            def receive_scan(message):
-                nonlocal scan
-                ranges = (
-                    radius for i, radius in enumerate(message.ranges)
-                    if isfinite(radius) and radius > 0
-                    and abs(angle(message.angle_min + i * message.angle_step)) <= 0.45
-                )
-                measurement = None
-                if use_nav2:
-                    stamp = message.header.stamp
-                    measurement = (
-                        stamp.sec + stamp.nsec * 1e-9,
-                        (tuple(message.ranges), message.angle_min, message.angle_step,
-                         message.range_min, message.range_max),
-                    )
-                with lock:
-                    scan = min(ranges, default=float("inf")), monotonic(), measurement
-
-            if not bus.subscribe(Odometry, "/odom", receive_odom):
-                raise RuntimeError("Could not subscribe to Gazebo odometry")
-            if not bus.subscribe(LaserScan, "/scan", receive_scan):
-                raise RuntimeError("Could not subscribe to Gazebo LiDAR")
+            laser = None
             deadline = monotonic() + 12
-            try:
+            with GazeboLink() as transport:
                 while True:
                     await raio.wait(TICK)
-                    with lock:
-                        wheel_odom = odometry[-1] if odometry else None
-                        laser = scan
-                        if use_nav2 and laser is not None and odometry:
-                            scan_stamp, reading = laser[2]
-                            scan_odom = min(odometry, key=lambda row: abs(row[1] - scan_stamp))[0]
-                            observation = (scan_stamp, scan_odom, reading)
-                    if wheel_odom is None or laser is None:
+                    _, messages, new_scan = transport.poll()
+                    for message, received in messages:
+                        p, q = message.pose.position, message.pose.orientation
+                        pose = p.x, p.y, quaternion_yaw(q)
+                        odometry.append((pose, stamp_ns(message.header.stamp) / NS, received))
+                    if new_scan is not None:
+                        message, received = new_scan
+                        ranges = (
+                            radius for i, radius in enumerate(message.ranges)
+                            if isfinite(radius) and radius > 0
+                            and abs(angle(message.angle_min + i * message.angle_step)) <= 0.45
+                        )
+                        measurement = None
+                        if use_nav2:
+                            measurement = (
+                                stamp_ns(message.header.stamp) / NS,
+                                (tuple(message.ranges), message.angle_min, message.angle_step,
+                                 message.range_min, message.range_max),
+                            )
+                        laser = min(ranges, default=float("inf")), received, measurement
+                    if not odometry or laser is None:
                         if monotonic() > deadline:
                             raise RuntimeError("Gazebo did not publish both /odom and /scan")
                         continue
-                    pose, stamp, received = wheel_odom
-                    clearance, scanned, _ = laser
+
+                    pose, stamp, received = odometry[-1]
+                    clearance, scanned, measurement = laser
                     fresh = monotonic() - min(received, scanned) < SENSOR_TIMEOUT
-                    packet = (pose, stamp, clearance, fresh)
-                    self.sensors.set((*packet, observation) if use_nav2 else packet)
+                    packet = pose, stamp, clearance, fresh
+                    if use_nav2:
+                        scan_stamp, reading = measurement
+                        scan_odom = min(odometry, key=lambda row: abs(row[1] - scan_stamp))[0]
+                        packet = (*packet, (scan_stamp, scan_odom, reading))
+                    self.sensors.set(packet)
                     linear, angular, finished = await self.velocity
-                    message = Twist()
-                    message.linear.x = linear
-                    message.angular.z = angular
-                    motor.publish(message)
+                    transport.publish((linear, 0.0, angular))
                     if finished:
                         break
-            finally:
-                motor.publish(Twist())
 
     class OdometryLocalization(raio.Node):
         sensors = raio.InputPort[tuple]()
