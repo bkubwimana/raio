@@ -5,6 +5,8 @@ description: End-to-end TurtleBot3 navigation with Raio and ROS 2 Nav2 in Gazebo
 ---
 
 import useBaseUrl from "@docusaurus/useBaseUrl";
+import controlDiagram from "./assets/turtlebot3-control.png";
+import controlDiagramMobile from "./assets/turtlebot3-control-mobile.png";
 
 A TurtleBot3 Waffle drives to two goals in Gazebo Harmonic. The Raio demo
 uses upstream AMCL for localization and NavFn for planning, with Raio's
@@ -54,7 +56,14 @@ The map shows the position estimates recorded during the two filmed runs. Dashed
 
 ## Node graphs
 
-![Control path for the filmed runs. Raio uses AMCL, NavFn, the example path follower and obstacle guard. The ROS 2 reference uses stock Nav2 with MPPI, costmaps, smoothing, and collision monitoring.](./assets/turtlebot3-control.png)
+<picture>
+  <source media="(max-width: 640px)" srcSet={controlDiagramMobile} />
+  <img
+    src={controlDiagram}
+    alt="Sensor-to-wheel paths for the two filmed runs. Raio uses AMCL, NavFn, its path follower and its obstacle guard. Stock Nav2 feeds global and local costmaps into its planner and MPPI controller, then applies smoothing and collision monitoring."
+    loading="lazy"
+  />
+</picture>
 
 Raio reads LiDAR and wheel odometry through Gazebo Transport.
 `AmclLocalization` matches the scans to the map. `RouteNavigation` calls
