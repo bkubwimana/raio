@@ -1,8 +1,9 @@
 # Raio Navigation2
 
 Compile and run the AMCL localizer and NavFn global planner from
-Navigation2 1.3.14 without a ROS 2 runtime. The package exposes the
-AMCL and NavFn C++ cores through Python and provides a Raio node for AMCL.
+Navigation2 1.3.14 without a ROS 2 runtime. The package also exposes
+the upstream grid inflation methods and open-loop velocity smoother
+as Raio nodes with independently tested inputs and outputs.
 
 The [CMake build](CMakeLists.txt) verifies the upstream archive checksum
 and removes the ROS logging and plugin registration from build copies.
@@ -23,3 +24,15 @@ The TurtleBot3 example supplies Gazebo transport, map loading, path
 following, and collision stopping. The ROS 2 reference also uses
 MPPI, Nav2's costmap layers, and its navigation servers. Those components
 remain outside the current package.
+
+## Component validation
+
+[Inflation capture](validation/inflation_reference.py) records the stock
+Nav2 costmap executable using [the fixture parameters](validation/inflation-reference.yaml).
+[Inflation replay](costmap_replay.py) runs the same byte grids through Raio.
+
+[Smoother capture](validation/smoother_reference.py) records the stock
+Nav2 smoother with the TurtleBot3 parameters and a controlled simulation
+clock. [Smoother replay](smoother_replay.py) checks every output and the
+absence of publication after the final stop. Both replay scripts support
+the diagram flag and use the same graph for execution and rendering.

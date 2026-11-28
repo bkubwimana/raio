@@ -51,3 +51,26 @@ install(DIRECTORY "${amcl}/src/pf/" "${amcl}/src/map/" "${amcl}/src/sensors/"
 install(FILES "${navfn}/src/navfn.cpp" "${amcl}/src/motion_model/differential_motion_model.cpp"
   "${navigation2_SOURCE_DIR}/nav2_core/include/nav2_core/planner_exceptions.hpp"
   DESTINATION raio_navigation2/licenses/source)
+
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(costmap "${navigation2_SOURCE_DIR}/nav2_costmap_2d")
+set(port_headers "${CMAKE_CURRENT_BINARY_DIR}/portable")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS prepare_costmap.py)
+execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/prepare_costmap.py"
+  "${costmap}" "${port_headers}" COMMAND_ERROR_IS_FATAL ANY)
+target_sources(raio_nav2 PRIVATE costmap_bindings.cpp "${costmap}/src/costmap_2d.cpp")
+target_include_directories(raio_nav2 PRIVATE "${port_headers}"
+  "${CMAKE_CURRENT_SOURCE_DIR}" "${costmap}/include" "${navigation2_SOURCE_DIR}/nav2_util/include")
+install(FILES "${costmap}/src/costmap_2d.cpp" "${costmap}/plugins/inflation_layer.cpp"
+  "${costmap}/include/nav2_costmap_2d/costmap_2d.hpp"
+  "${costmap}/include/nav2_costmap_2d/cost_values.hpp"
+  "${costmap}/include/nav2_costmap_2d/inflation_layer.hpp"
+  "${navigation2_SOURCE_DIR}/nav2_util/include/nav2_util/occ_grid_values.hpp"
+  DESTINATION raio_navigation2/licenses/source/costmap)
+
+set(smoother_source "${navigation2_SOURCE_DIR}/nav2_velocity_smoother/src/velocity_smoother.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS prepare_smoother.py)
+execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/prepare_smoother.py"
+  "${smoother_source}" "${port_headers}/smoother_upstream.inc" COMMAND_ERROR_IS_FATAL ANY)
+target_sources(raio_nav2 PRIVATE smoother_bindings.cpp)
+install(FILES "${smoother_source}" DESTINATION raio_navigation2/licenses/source/smoother)

@@ -88,6 +88,25 @@ simulated route time was 16.70 s and median elapsed time was 16.72 s.
 The ROS 2 reference also runs MPPI control and Nav2's costmap and behavior
 servers, so the times measure different navigation implementations.
 
+## Nav2 component validation
+
+These Raio graphs run the upstream Nav2 1.3.14 inflation methods and velocity
+smoother. Reference outputs come from the stock Nav2 nodes.
+
+| Component | What matched |
+| --- | --- |
+| Costmap inflation | All 8,192 cells across two 64×64 costmaps |
+| Open-loop velocity smoother | All 36 output commands and silence after the timeout stop |
+
+![Raio graph connecting uninflated costmap fixtures to Nav2InflationLayer and CostmapComparison.](./assets/turtlebot3-nav2-inflation.svg)
+
+![Raio graph connecting CommandReplay to Nav2VelocitySmoother and VelocityComparison.](./assets/turtlebot3-nav2-smoother.svg)
+
+Inflation expands the cost around an obstacle that is already on a map.
+The stock stack also uses LiDAR to add and clear obstacles, MPPI to select
+wheel velocities, and the Nav2 behavior tree to coordinate recovery.
+This validation covers inflation and the smoother in isolation.
+
 ## Run the example
 
 [TurtleBot3 setup and run instructions](https://github.com/raio-robotics/raio/tree/main/examples/turtlebot3)
