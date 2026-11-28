@@ -31,6 +31,14 @@ mapper. The worker loaded 60 recorded RGB-D frames and camera poses locally.
 The client sent a frame index and timed the round trip until the worker
 finished integrating that frame on the GPU.
 
+### Node graph
+
+![Nvblox replay nodes in Raio. The client sends a frame index. The worker sends readiness and completion replies.](./assets/nvblox-raio.svg)
+
+The worker's `ready` signal starts the replay. The timing covers the
+`frame` request and `reply`. The ROS 2 replay uses the same two roles,
+with `nvblox/frame` and `nvblox/reply` as ROS 2 topics.
+
 Each series used four alternating runs per runtime. Values are medians of
 the run medians in milliseconds.
 

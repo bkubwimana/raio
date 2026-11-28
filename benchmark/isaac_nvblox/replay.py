@@ -119,7 +119,7 @@ def run_ros(args):
         rclpy.try_shutdown()
 
 
-def run_raio(args):
+def make_raio_nodes(library=None, dataset=None, output=None):
     import raio
 
     class FusionClient(raio.Node):
@@ -136,7 +136,7 @@ def run_raio(args):
                 start = perf_counter_ns()
                 self.frame.set(index)
                 record(samples, start, index, await self.reply)
-            save(args.output, samples)
+            save(output, samples)
 
     class FusionWorker(raio.Node):
         ready = raio.OutputPort[bool]()
@@ -145,7 +145,7 @@ def run_raio(args):
 
         @raio.task
         async def fuse(self):
-            with mapper(args.library, args.dataset, args.output) as integrate:
+            with mapper(library, dataset, output) as integrate:
                 await raio.wait(raio.Time(100_000))
                 self.ready.set(True)
                 async for index in self.frame:
@@ -155,7 +155,13 @@ def run_raio(args):
     raio.connect(worker.ready, client.ready, physical=True)
     raio.connect(client.frame, worker.frame, physical=True)
     raio.connect(worker.reply, client.reply, physical=True)
-    raio.run(client, worker)
+    return client, worker
+
+
+def run_raio(args):
+    import raio
+
+    raio.run(*make_raio_nodes(args.library, args.dataset, args.output))
 
 
 def main():

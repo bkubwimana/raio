@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="547.2" height="141" viewBox="0 0 364.8 94" font-family="Helvetica, Arial, sans-serif">
+<rect x="0.5" y="0.5" width="363.8" height="93" rx="8" fill="white" stroke="#bebebe"/>
+<polyline class="connection" points="172.4,42 192.4,42" fill="none" stroke="black" stroke-dasharray="4 3"/>
+<polyline class="connection" points="342.8,50 352.8,50 352.8,82 12,82 12,50 22,50" fill="none" stroke="black" stroke-dasharray="4 3"/>
+<polyline class="connection" points="172.4,58 192.4,58" fill="none" stroke="black" stroke-dasharray="4 3"/>
+<rect class="node" x="197.1" y="12" width="141" height="60" rx="8" fill="#f2f2f2" stroke="#bebebe"/>
+<g fill="#737373">
+<text x="203.1" y="25.8" font-size="8" text-anchor="start">1</text>
+</g>
+<text x="267.6" y="26.5" font-size="10" text-anchor="middle">FusionClient</text>
+<rect class="task" x="233.1" y="39" width="69" height="22" rx="4" fill="#a6a6a6" stroke="#737373"/>
+<text x="239.1" y="46.1" font-size="6" text-anchor="start">1</text>
+<text x="267.6" y="52.8" font-size="8" text-anchor="middle">replay</text>
+<polygon class="port" points="192.4,38 200.4,42 192.4,46"/>
+<text x="203.1" y="44.8" font-size="8" text-anchor="start">ready</text>
+<polygon class="port" points="192.4,54 200.4,58 192.4,62"/>
+<text x="203.1" y="60.8" font-size="8" text-anchor="start">reply</text>
+<polygon class="port" points="334.8,46 342.8,50 334.8,54"/>
+<text x="332.1" y="52.8" font-size="8" text-anchor="end">frame</text>
+<rect class="node" x="26.7" y="12" width="141" height="60" rx="8" fill="#f2f2f2" stroke="#bebebe"/>
+<g fill="#737373">
+<text x="32.7" y="25.8" font-size="8" text-anchor="start">2</text>
+</g>
+<text x="97.2" y="26.5" font-size="10" text-anchor="middle">FusionWorker</text>
+<rect class="task" x="62.7" y="39" width="69" height="22" rx="4" fill="#a6a6a6" stroke="#737373"/>
+<text x="68.7" y="46.1" font-size="6" text-anchor="start">1</text>
+<text x="97.2" y="52.8" font-size="8" text-anchor="middle">fuse</text>
+<polygon class="port" points="22,46 30,50 22,54"/>
+<text x="32.7" y="52.8" font-size="8" text-anchor="start">frame</text>
+<polygon class="port" points="164.4,38 172.4,42 164.4,46"/>
+<text x="161.7" y="44.8" font-size="8" text-anchor="end">ready</text>
+<polygon class="port" points="164.4,54 172.4,58 164.4,62"/>
+<text x="161.7" y="60.8" font-size="8" text-anchor="end">reply</text>
+</svg>

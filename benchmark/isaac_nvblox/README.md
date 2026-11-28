@@ -10,6 +10,7 @@ loads the RGB-D data locally and calls the same NVIDIA C++ mapper under ROS 2
 and Raio. The reply follows CUDA completion. A direct-call control measures
 the mapper without messaging. Initialization and final mesh export are outside
 the timing window. See [AGX Orin results](../results/isaac_nvblox/README.md).
+[`draw_graph.py`](draw_graph.py) draws the Raio graph from the replay's node definitions.
 
 ## Reproduce
 
