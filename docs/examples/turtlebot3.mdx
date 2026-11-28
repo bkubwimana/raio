@@ -4,14 +4,74 @@ title: TurtleBot3
 description: Closed-loop navigation with Raio and ROS 2 Nav2 in Gazebo.
 ---
 
+import useBaseUrl from "@docusaurus/useBaseUrl";
+
 This example drives a TurtleBot3 Waffle to two goals in Gazebo. Run it with the
 ROS 2 velocity smoother or with a Raio node applying the same speed and
 acceleration limits. Both paths use Nav2 for localization, planning, path
 following, and collision monitoring.
 
-![TurtleBot3 driving through the Gazebo sandbox with the Raio velocity smoother](./assets/turtlebot3-gazebo.png)
+## Gazebo recordings
 
-The Gazebo view shows the robot and obstacles in 3D. The example also works
-headlessly and saves the goal results and recorded route.
+These live recordings use the same camera angle in Nav2's stock 3D sandbox.
+The TurtleBot3 is the small white robot moving between the gray pillars.
 
-[Run the TurtleBot3 example](https://github.com/raio-robotics/raio/tree/main/examples/turtlebot3)
+<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 360px), 1fr))", gap: "1rem" }}>
+  <figure style={{ margin: 0 }}>
+    <video
+      aria-label="TurtleBot3 with the ROS 2 Nav2 velocity smoother"
+      controls
+      playsInline
+      preload="metadata"
+      poster={useBaseUrl("media/turtlebot3/ros2-poster.png")}
+      src={useBaseUrl("media/turtlebot3/ros2.mp4")}
+      style={{ width: "100%" }}
+    />
+    <figcaption>ROS 2 Nav2 smoother</figcaption>
+  </figure>
+  <figure style={{ margin: 0 }}>
+    <video
+      aria-label="TurtleBot3 with the Raio velocity smoother"
+      controls
+      playsInline
+      preload="metadata"
+      poster={useBaseUrl("media/turtlebot3/raio-poster.png")}
+      src={useBaseUrl("media/turtlebot3/raio.mp4")}
+      style={{ width: "100%" }}
+    />
+    <figcaption>Raio smoother</figcaption>
+  </figure>
+</div>
+
+## Node graphs
+
+![Gazebo supplies LiDAR and odometry to Nav2. Either the ROS 2 or Raio smoother feeds the same Nav2 collision monitor, which sends wheel commands back to Gazebo.](./assets/turtlebot3-control.png)
+
+Within the Raio path, `VelocityBoundary` receives the desired velocity on
+`cmd_vel_nav`. `VelocitySmoother` limits the change in velocity and sends the
+result back to the boundary, which publishes it on `cmd_vel_smoothed`.
+
+![Native Raio node graph. VelocityBoundary sends commands to VelocitySmoother and receives smoothed velocities in return.](./assets/turtlebot3-raio-nodes.svg)
+
+## Results
+
+One headless run per smoother used the same map, starting pose, and two
+goals. Times cover the two goal intervals after initialization.
+
+| Smoother  | Goals reached | Simulation time (s) | Wall time (s) | Odometry distance (m) | Smoothed commands observed |
+| --------- | ------------: | ------------------: | ------------: | --------------------: | -------------------------: |
+| ROS 2 Nav2 |           2/2 |               18.43 |         23.77 |                  6.04 |                        462 |
+| Raio       |           2/2 |               18.23 |         24.31 |                  6.07 |                        359 |
+
+Both reached both goals. The observer received fewer smoothed commands
+during the Raio run. In a standalone cadence check, its median gap between
+commands was 53.8 ms. The loop waits 50 ms after each reply, so processing
+adds to the interval.
+
+![Recorded Nav2 position estimates for the ROS 2 and Raio runs on the same map, with the start and goal areas marked.](./assets/turtlebot3-routes.png)
+
+Diamonds mark the goals and dashed circles show Nav2's 0.25 m goal tolerance.
+
+## Run the example
+
+[TurtleBot3 setup and run instructions](https://github.com/raio-robotics/raio/tree/main/examples/turtlebot3)
