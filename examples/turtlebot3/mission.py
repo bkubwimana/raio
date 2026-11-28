@@ -1,4 +1,4 @@
-"""Run the same ROS 2 goal client with either velocity smoother."""
+"""Drive the ROS 2 Nav2 reference through the example route."""
 
 import argparse
 import json
@@ -205,8 +205,8 @@ class Nav2:
         self.node.destroy_node()
 
 
-def write(path, runtime, results):
-    path.write_text(json.dumps({"smoother": runtime, "results": results}, indent=2) + "\n")
+def write(path, results):
+    path.write_text(json.dumps({"mode": "ros", "results": results}, indent=2) + "\n")
 
 
 @contextmanager
@@ -221,27 +221,25 @@ def open_nav2():
         rclpy.try_shutdown()
 
 
-def run(route, output, mode):
-    publisher = {"ros": "velocity_smoother", "raio": "raio_velocity_boundary"}[mode]
+def run(route, output):
     results = []
     with open_nav2() as navigation:
-        navigation.start(route["initial"], publisher)
+        navigation.start(route["initial"], "velocity_smoother")
         for point in route["goals"]:
             result = navigation.drive(point)
             results.append(result)
-            write(output, mode, results)
+            write(output, results)
             if result["status"] != 4:
                 raise RuntimeError(f"Nav2 failed goal {point}: {result['status']}")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["ros", "raio"])
     parser.add_argument("route", type=Path)
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
     route = json.loads(args.route.read_text())
-    run(route, args.output, args.mode)
+    run(route, args.output)
 
 
 if __name__ == "__main__":

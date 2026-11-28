@@ -1,29 +1,24 @@
 # TurtleBot3 navigation with Raio
 
-Drive a TurtleBot3 Waffle to two goals in Gazebo. The ROS 2 Jazzy path uses
-Nav2's velocity smoother. The Raio path runs the smoothing step in a Raio
-node that applies speed and acceleration limits before sending commands to
-Nav2's collision monitor. Both paths use Nav2 for localization, planning,
-and path following.
+A TurtleBot3 Waffle drives to two goals in Gazebo Harmonic. Raio reads wheel
+odometry and LiDAR directly from Gazebo, localizes from a known starting
+pose, plans on a saved map, follows the path, and stops forward motion
+if its LiDAR detects a close obstacle. The separate reference run uses
+ROS 2 Jazzy and Nav2.
 
 ## Run
 
 Use a [ROS 2 Jazzy environment](https://docs.nav2.org/jazzy/getting_started/quickstart/quickstart/)
-with a display for the Gazebo GUI. Run [`provision.sh`](provision.sh) in
-that environment to install the packages and create the Raio virtual
-environment.
+and run [provision.sh](provision.sh) as root to install Gazebo, the shared
+simulation assets, and the Python dependencies. The Raio run uses the
+Gazebo assets and bindings from this installation and starts no ROS 2 nodes.
 
-```bash
-bash examples/turtlebot3/run.sh raio benchmark/results/turtlebot3-raio --gui
-```
+From the repository root, use a new output directory per run.
 
-Pass `ros` as the first argument to use the Nav2 smoother. Omit `--gui`
-for a headless run. Use a fresh output directory for each run.
-[`run.sh`](run.sh) writes the result for each goal, the recorded path,
-and the identity of the velocity publisher to `mission.json`. The Gazebo
-window closes when the route finishes.
+    bash examples/turtlebot3/run.sh raio /tmp/turtlebot3-raio --gui
+    bash examples/turtlebot3/run.sh ros /tmp/turtlebot3-ros --gui
 
-Both paths use the same two goals in [`route.json`](route.json), Cyclone DDS
-over loopback, and a 500 ms Nav2 action acknowledgment timeout. The launch
-waits for Gazebo's generated world file and starts localization before
-navigation.
+Omit the GUI flag on a headless host. Both runs load [route.json](route.json)
+and write goal results and a trajectory to the output directory's
+mission.json. Gazebo exits when the route finishes. See [native.py](native.py)
+for the Raio graph and [navigation.py](navigation.py) for A* and path following.

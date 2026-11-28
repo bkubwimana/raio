@@ -1,0 +1,177 @@
+"""Run the TurtleBot3 navigation stack in Raio over Gazebo Transport."""
+
+import argparse
+import json
+from math import atan2, dist, isfinite
+from pathlib import Path
+from threading import Lock
+from time import monotonic, time
+
+import raio
+
+from navigation import Controller, Grid, angle, map_pose
+
+TICK = raio.Time(50_000_000)
+STOP_DISTANCE = 0.26
+SENSOR_TIMEOUT = 0.75
+
+
+def make_nodes(route, map_file, output):
+    class GazeboTransport(raio.Node):
+        sensors = raio.OutputPort[tuple]()
+        velocity = raio.InputPort[tuple]()
+
+        @raio.task
+        async def exchange(self):
+            from gz.msgs10.laserscan_pb2 import LaserScan
+            from gz.msgs10.odometry_pb2 import Odometry
+            from gz.msgs10.twist_pb2 import Twist
+            from gz.transport13 import Node
+
+            bus = Node()
+            motor = bus.advertise("/cmd_vel", Twist)
+            lock = Lock()
+            odom = scan = None
+
+            def receive_odom(message):
+                nonlocal odom
+                p, q = message.pose.position, message.pose.orientation
+                stamp = message.header.stamp
+                yaw = atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
+                with lock:
+                    odom = (p.x, p.y, yaw), stamp.sec + stamp.nsec * 1e-9, monotonic()
+
+            def receive_scan(message):
+                nonlocal scan
+                ranges = (
+                    radius for i, radius in enumerate(message.ranges)
+                    if isfinite(radius) and radius > 0
+                    and abs(angle(message.angle_min + i * message.angle_step)) <= 0.45
+                )
+                with lock:
+                    scan = min(ranges, default=float("inf")), monotonic()
+
+            if not bus.subscribe(Odometry, "/odom", receive_odom):
+                raise RuntimeError("Could not subscribe to Gazebo odometry")
+            if not bus.subscribe(LaserScan, "/scan", receive_scan):
+                raise RuntimeError("Could not subscribe to Gazebo LiDAR")
+            deadline = monotonic() + 12
+            try:
+                while True:
+                    await raio.wait(TICK)
+                    with lock:
+                        wheel_odom, laser = odom, scan
+                    if wheel_odom is None or laser is None:
+                        if monotonic() > deadline:
+                            raise RuntimeError("Gazebo did not publish both /odom and /scan")
+                        continue
+                    pose, stamp, received = wheel_odom
+                    clearance, scanned = laser
+                    fresh = monotonic() - min(received, scanned) < SENSOR_TIMEOUT
+                    self.sensors.set((pose, stamp, clearance, fresh))
+                    linear, angular, finished = await self.velocity
+                    message = Twist()
+                    message.linear.x = linear
+                    message.angular.z = angular
+                    motor.publish(message)
+                    if finished:
+                        break
+            finally:
+                motor.publish(Twist())
+
+    class OdometryLocalization(raio.Node):
+        sensors = raio.InputPort[tuple]()
+        localization = raio.OutputPort[tuple]()
+
+        @raio.task
+        async def locate(self):
+            origin = None
+            async for odom, stamp, clearance, fresh in self.sensors:
+                if origin is None:
+                    origin = odom
+                pose = map_pose(odom, origin, route["initial"])
+                self.localization.set((pose, stamp, clearance, fresh))
+
+    class RouteNavigation(raio.Node):
+        localization = raio.InputPort[tuple]()
+        requested_velocity = raio.OutputPort[tuple]()
+
+        @raio.task
+        async def navigate(self):
+            controller = Controller(Grid(map_file), route["goals"])
+            trajectory, goals = [], []
+            wall_start = sim_start = None
+            async for pose, stamp, clearance, fresh in self.localization:
+                if wall_start is None:
+                    wall_start, sim_start = time(), stamp
+                    print("Navigation started", flush=True)
+                if not trajectory or stamp != trajectory[-1][0]:
+                    trajectory.append((stamp, *pose))
+                if fresh:
+                    linear, angular, reached = controller.update(pose)
+                else:
+                    linear, angular, reached = 0.0, 0.0, False
+                if reached:
+                    goal = route["goals"][len(goals)]
+                    goals.append({"target": goal, "pose": pose, "sim_seconds": stamp - sim_start})
+                    print(f"Reached goal {len(goals)} at x={pose[0]:.2f}, y={pose[1]:.2f}", flush=True)
+                finished = len(goals) == len(route["goals"])
+                self.requested_velocity.set((linear, angular, clearance, fresh, finished))
+                if finished:
+                    result = {
+                        "mode": "native",
+                        "goals": goals,
+                        "trajectory": trajectory,
+                        "path_length_m": sum(dist(a[1:3], b[1:3]) for a, b in zip(trajectory, trajectory[1:])),
+                        "sim_seconds": stamp - sim_start,
+                        "wall_started_epoch": wall_start,
+                        "wall_finished_epoch": time(),
+                    }
+                    result["wall_seconds"] = result["wall_finished_epoch"] - wall_start
+                    partial = output.with_suffix(".tmp")
+                    partial.write_text(json.dumps(result, indent=2) + "\n")
+                    partial.replace(output)
+                    break
+
+    class ObstacleGuard(raio.Node):
+        requested_velocity = raio.InputPort[tuple]()
+        velocity = raio.OutputPort[tuple]()
+
+        @raio.task
+        async def guard(self):
+            async for linear, angular, clearance, fresh, finished in self.requested_velocity:
+                if not fresh:
+                    linear, angular = 0.0, 0.0
+                elif clearance < STOP_DISTANCE:
+                    linear = 0.0
+                self.velocity.set((linear, angular, finished))
+                if finished:
+                    break
+
+    transport = GazeboTransport()
+    localization = OdometryLocalization()
+    navigation = RouteNavigation()
+    safety = ObstacleGuard()
+    raio.connect(transport.sensors, localization.sensors, physical=True)
+    raio.connect(localization.localization, navigation.localization, physical=True)
+    raio.connect(navigation.requested_velocity, safety.requested_velocity, physical=True)
+    raio.connect(safety.velocity, transport.velocity, physical=True)
+    return transport, localization, navigation, safety
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("route", type=Path)
+    parser.add_argument("map", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--diagram", type=Path)
+    args = parser.parse_args()
+    nodes = make_nodes(json.loads(args.route.read_text()), args.map, args.output)
+    if args.diagram:
+        raio.diagram(args.diagram, *nodes)
+        return
+    raio.run(*nodes)
+
+
+if __name__ == "__main__":
+    main()

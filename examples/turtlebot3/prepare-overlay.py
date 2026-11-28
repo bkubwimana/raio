@@ -6,17 +6,20 @@ from shlex import quote
 import shutil
 import sys
 
+import yaml
 from ament_index_python.packages import get_package_share_directory
 
 
-def main(prefix, mode):
+def main(prefix):
     upstream = Path(get_package_share_directory("nav2_bringup"))
     share = prefix / "share"
     target = share / "nav2_bringup"
     shutil.copytree(upstream, target)
-    marker = share / "ament_index/resource_index/packages/nav2_bringup"
-    marker.parent.mkdir(parents=True)
-    marker.touch()
+    index = share / "ament_index/resource_index/packages"
+    index.mkdir(parents=True)
+    (index / "nav2_bringup").touch()
+    use_world_clock(share)
+    (index / "nav2_minimal_tb3_sim").touch()
 
     simulation = target / "launch/tb3_simulation_launch.py"
     source = simulation.read_text()
@@ -41,30 +44,27 @@ def main(prefix, mode):
     source = source.replace(gui_args, f"launch_arguments={{'gz_args': [{command!r}]}}.items(),")
     ast.parse(source)
     simulation.write_text(source)
-    if mode == "raio":
-        remove_smoother(target / "launch/navigation_launch.py")
 
 
-def remove_smoother(launch):
-    source = launch.read_text()
-    lines = source.splitlines(keepends=True)
-    blocks = []
-    for call in ast.walk(ast.parse(source)):
-        if isinstance(call, ast.Call) and any(
-            keyword.arg == "package"
-            and isinstance(keyword.value, ast.Constant)
-            and keyword.value.value == "nav2_velocity_smoother"
-            for keyword in call.keywords
-        ):
-            blocks.append((call.lineno - 1, call.end_lineno))
-    if len(blocks) != 2 or source.count("        'velocity_smoother',\n") != 1:
-        raise ValueError("Unexpected upstream navigation launch layout")
-    for start, end in sorted(blocks, reverse=True):
-        del lines[start:end]
-    modified = "".join(lines).replace("        'velocity_smoother',\n", "")
-    ast.parse(modified)
-    launch.write_text(modified)
+def use_world_clock(share):
+    # Gazebo always exposes the world clock. The global alias can be absent
+    # when a publisher is discovered on /clock during world startup.
+    source = Path(get_package_share_directory("nav2_minimal_tb3_sim"))
+    target = share / source.name
+    target.mkdir()
+    for entry in source.iterdir():
+        if entry.name == "configs":
+            shutil.copytree(entry, target / entry.name)
+        else:
+            (target / entry.name).symlink_to(entry)
+    bridge_file = target / "configs/turtlebot3_waffle_bridge.yaml"
+    settings = yaml.safe_load(bridge_file.read_text())
+    clock = next(entry for entry in settings if entry.get("topic_name") == "/clock")
+    del clock["topic_name"]
+    clock["ros_topic_name"] = "/clock"
+    clock["gz_topic_name"] = "/world/default/clock"
+    bridge_file.write_text(yaml.safe_dump(settings, sort_keys=False))
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]), sys.argv[2])
+    main(Path(sys.argv[1]))

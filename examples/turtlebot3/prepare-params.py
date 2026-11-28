@@ -1,4 +1,4 @@
-"""Set the same action acknowledgment timeout for both container trials."""
+"""Set the same action acknowledgment timeout for the Nav2 reference run."""
 
 from pathlib import Path
 import sys

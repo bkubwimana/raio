@@ -1,14 +1,36 @@
-flowchart LR
-    Sensor["Gazebo<br/>LiDAR and odometry"] --> Nav["Nav2<br/>Localize, plan, follow path"]
-    Nav --> ROS["ROS 2<br/>Velocity smoother"]
-    Nav --> Raio["Raio<br/>Velocity smoother"]
-    ROS --> Monitor["Nav2<br/>Collision monitor"]
-    Raio --> Monitor
-    Monitor --> Wheels["Gazebo<br/>Wheel commands"]
+flowchart TB
+    S["Gazebo Harmonic<br/>LiDAR and wheel odometry"]
+    W["Gazebo Harmonic<br/>Wheel velocity commands"]
 
-    classDef shared fill:#f5f7fa,stroke:#526277,color:#162233
+    subgraph Raio["Native Raio"]
+        direction TB
+        G["Gazebo Transport I/O"]
+        L["Odometry localization"]
+        P["A* planning and path following"]
+        O["LiDAR obstacle guard"]
+        G --> L --> P --> O
+        O -->|velocity| G
+    end
+
+    subgraph ROS["ROS 2 Jazzy and Nav2"]
+        direction TB
+        B["ros_gz bridge"]
+        A["AMCL localization"]
+        C["Nav2 planner and controller"]
+        V["Velocity smoother"]
+        M["Collision monitor"]
+        B --> A --> C --> V --> M
+        M -->|velocity| B
+    end
+
+    S -->|Gazebo Transport| G
+    S -->|Gazebo Transport| B
+    G --> W
+    B --> W
+
+    classDef gazebo fill:#f5f7fa,stroke:#526277,color:#162233
     classDef ros fill:#edf3ff,stroke:#3767ad,color:#173562
     classDef raio fill:#fff0e8,stroke:#ac4f28,color:#672608
-    class Sensor,Nav,Monitor,Wheels shared
-    class ROS ros
-    class Raio raio
+    class S,W gazebo
+    class B,A,C,V,M ros
+    class G,L,P,O raio
