@@ -14,3 +14,7 @@ docker compose -f benchmark/docker-compose.yml up --build
 ```
 
 Results are saved to `benchmark/results/`.
+
+## Isaac ROS workloads
+
+- [Nvblox mapping on Jetson AGX Orin](isaac_nvblox/README.md)

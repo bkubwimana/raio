@@ -1,0 +1,212 @@
+{
+  "direct-1": {
+    "samples": 60,
+    "round_trip_ms": {
+      "p50": 61.8093525,
+      "p95": 76.5249321
+    },
+    "mapper_ms": {
+      "p50": 61.8000245,
+      "p95": 76.51539129999999
+    },
+    "outside_mapper_ms": {
+      "p50": 0.00896,
+      "p95": 0.010352
+    },
+    "geometry": {
+      "vertices": 33289,
+      "triangles": 47304,
+      "matching_vertex_positions": 33289,
+      "matching_triangles": 47304
+    }
+  },
+  "direct-2": {
+    "samples": 60,
+    "round_trip_ms": {
+      "p50": 63.888024,
+      "p95": 77.87069625
+    },
+    "mapper_ms": {
+      "p50": 63.878504,
+      "p95": 77.85903865
+    },
+    "outside_mapper_ms": {
+      "p50": 0.0087685,
+      "p95": 0.0116512
+    },
+    "geometry": {
+      "vertices": 33289,
+      "triangles": 47304,
+      "matching_vertex_positions": 33265,
+      "matching_triangles": 47131
+    }
+  },
+  "raio-1": {
+    "samples": 60,
+    "round_trip_ms": {
+      "p50": 64.0462195,
+      "p95": 76.3265494
+    },
+    "mapper_ms": {
+      "p50": 63.511475,
+      "p95": 75.7994908
+    },
+    "outside_mapper_ms": {
+      "p50": 0.517177,
+      "p95": 0.579073
+    },
+    "geometry": {
+      "vertices": 33289,
+      "triangles": 47304,
+      "matching_vertex_positions": 33264,
+      "matching_triangles": 47135
+    }
+  },
+  "raio-2": {
+    "samples": 60,
+    "round_trip_ms": {
+      "p50": 67.163357,
+      "p95": 81.15791945000001
+    },
+    "mapper_ms": {
+      "p50": 66.7204545,
+      "p95": 80.62126895
+    },
+    "outside_mapper_ms": {
+      "p50": 0.4214465,
+      "p95": 0.5173215999999999
+    },
+    "geometry": {
+      "vertices": 33289,
+      "triangles": 47304,
+      "matching_vertex_positions": 33260,
+      "matching_triangles": 47091
+    }
+  },
+  "raio-3": {
+    "samples": 60,
+    "round_trip_ms": {
+      "p50": 64.208446,
+      "p95": 80.93314105
+    },
+    "mapper_ms": {
+      "p50": 63.4939225,
+      "p95": 80.04735915
+    },
+    "outside_mapper_ms": {
+      "p50": 0.720076,
+      "p95": 0.8959691999999999
+    },
+    "geometry": {
+      "vertices": 33289,
+      "triangles": 47304,
+      "matching_vertex_positions": 33269,
+      "matching_triangles": 47165
+    }
+  },
+  "raio-4": {
+    "samples": 60,
+    "round_trip_ms": {
+      "p50": 63.3427685,
+      "p95": 76.84516625
+    },
+    "mapper_ms": {
+      "p50": 62.875016,
+      "p95": 76.03594205
+    },
+    "outside_mapper_ms": {
+      "p50": 0.4887445,
+      "p95": 0.8015816
+    },
+    "geometry": {
+      "vertices": 33289,
+      "triangles": 47304,
+      "matching_vertex_positions": 33261,
+      "matching_triangles": 47095
+    }
+  },
+  "ros-1": {
+    "samples": 60,
+    "round_trip_ms": {
+      "p50": 65.2324145,
+      "p95": 77.76781825
+    },
+    "mapper_ms": {
+      "p50": 63.797832,
+      "p95": 76.3212489
+    },
+    "outside_mapper_ms": {
+      "p50": 1.443687,
+      "p95": 1.62261075
+    },
+    "geometry": {
+      "vertices": 33289,
+      "triangles": 47304,
+      "matching_vertex_positions": 33269,
+      "matching_triangles": 47164
+    }
+  },
+  "ros-2": {
+    "samples": 60,
+    "round_trip_ms": {
+      "p50": 62.416705,
+      "p95": 77.353944
+    },
+    "mapper_ms": {
+      "p50": 60.547348,
+      "p95": 75.48323140000001
+    },
+    "outside_mapper_ms": {
+      "p50": 1.6571465,
+      "p95": 2.04393605
+    },
+    "geometry": {
+      "vertices": 33289,
+      "triangles": 47304,
+      "matching_vertex_positions": 33267,
+      "matching_triangles": 47173
+    }
+  },
+  "ros-3": {
+    "samples": 60,
+    "round_trip_ms": {
+      "p50": 66.270399,
+      "p95": 80.13501125
+    },
+    "mapper_ms": {
+      "p50": 64.783191,
+      "p95": 78.6094544
+    },
+    "outside_mapper_ms": {
+      "p50": 1.5343285,
+      "p95": 1.74343925
+    },
+    "geometry": {
+      "vertices": 33289,
+      "triangles": 47304,
+      "matching_vertex_positions": 33262,
+      "matching_triangles": 47114
+    }
+  },
+  "ros-4": {
+    "samples": 60,
+    "round_trip_ms": {
+      "p50": 66.706261,
+      "p95": 82.17703990000001
+    },
+    "mapper_ms": {
+      "p50": 65.2089575,
+      "p95": 80.3394044
+    },
+    "outside_mapper_ms": {
+      "p50": 1.549817,
+      "p95": 1.8094641999999999
+    },
+    "geometry": {
+      "vertices": 33289,
+      "triangles": 47304,
+      "matching_vertex_positions": 33267,
+      "matching_triangles": 47134
+    }
+  }
+}
