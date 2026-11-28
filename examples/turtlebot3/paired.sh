@@ -14,6 +14,6 @@ for trial in 1 2 3; do
         modes=(raio-nav2-full ros)
     fi
     for mode in "${modes[@]}"; do
-        bash "$root/run.sh" "$mode" "$results/$mode-$trial"
+        bash "$root/run-turtlebot3.sh" "$mode" "$results/$mode-$trial"
     done
 done

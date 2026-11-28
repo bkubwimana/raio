@@ -13,8 +13,8 @@ Building the native package requires CMake 3.24+ and C and C++ compilers.
 
 ```bash
 examples/turtlebot3/.venv/bin/python -m pip install examples/turtlebot3/raio-navigation2
-bash examples/turtlebot3/run.sh raio-nav2-full /tmp/turtlebot3-raio --gui
-bash examples/turtlebot3/run.sh ros /tmp/turtlebot3-ros --gui
+bash examples/turtlebot3/run-turtlebot3.sh raio-nav2-full /tmp/turtlebot3-raio --gui
+bash examples/turtlebot3/run-turtlebot3.sh ros /tmp/turtlebot3-ros --gui
 ```
 
 Use a fresh directory per run. Omit `--gui` for headless simulation. The
@@ -27,10 +27,18 @@ and calculates the timing medians. Build with
 `CMAKE_ARGS=-DRAIO_MPPI_AVX2=ON` on AVX2 and FMA-capable x86 for the same
 MPPI build flags used in the measurements.
 
-[The live Raio graph](live_nav2.py) can be exported with its `--diagram`
-flag. It includes the tree's plan, follow, clear-costmap, spin, wait, and
+[The graph definition](turtlebot3_nav/graph.py) shows the live Raio nodes and
+connections. Export the graph with `live_nav2.py --diagram`. It includes the tree's plan, follow, clear-costmap, spin, wait, and
 backup branches. Waypoint following, route-server navigation, and docking
 are outside the NavigateToPose example.
 
 The `raio` and `raio-nav2` modes keep the smaller A* and AMCL/NavFn examples.
 Their paths use the example's own follower and obstacle guard.
+
+
+## Source layout
+
+- [turtlebot3_nav/](turtlebot3_nav) contains the live Raio graph, Gazebo transport, and mission logic.
+- [scripts/](scripts) contains the Raio Gazebo launcher and stock ROS 2 setup helpers.
+- [raio-navigation2/](raio-navigation2) builds the native Nav2 package.
+- [validation/](validation) checks the live example and generates the measured results and graphs.

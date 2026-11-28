@@ -11,9 +11,7 @@ root=$(cd -- "$(dirname -- "$0")" && pwd)
 mode=$1
 shift
 case "$mode" in
-    raio) exec bash "$root/run-native.sh" "$@" ;;
-    raio-nav2-full) RAIO_USE_NAV2=full exec bash "$root/run-native.sh" "$@" ;;
-    raio-nav2) RAIO_USE_NAV2=1 exec bash "$root/run-native.sh" "$@" ;;
+    raio|raio-nav2|raio-nav2-full) exec bash "$root/scripts/run-raio-gazebo.sh" "$mode" "$@" ;;
 esac
 out=$(realpath -m -- "$1")
 headless=True
@@ -22,13 +20,13 @@ if [[ ${2:-} == --gui ]]; then
 fi
 source /opt/ros/jazzy/setup.bash
 mkdir "$out"
-python3 "$root/prepare-overlay.py" "$out/overlay"
+python3 "$root/scripts/prepare-ros-overlay.py" "$out/overlay"
 export AMENT_PREFIX_PATH="$out/overlay:${AMENT_PREFIX_PATH:-}"
 export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
 export ROS_DOMAIN_ID=${NAV2_ROS_DOMAIN_ID:-106}
 export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 export GZ_PARTITION="raio-nav2-${out##*/}"
-python3 "$root/prepare-params.py" "$out/params.yaml"
+python3 "$root/scripts/prepare-nav2-params.py" "$out/params.yaml"
 initial=$(python3 -c 'import json, sys; print(*json.load(open(sys.argv[1]))["initial"])' "$root/route.json")
 read -r x y yaw <<< "$initial"
 setsid ros2 launch nav2_bringup tb3_simulation_launch.py "headless:=$headless" use_rviz:=False autostart:=False \

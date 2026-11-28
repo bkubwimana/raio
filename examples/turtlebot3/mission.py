@@ -7,6 +7,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from time import monotonic, perf_counter_ns
 
+from turtlebot3_nav.results import SUCCEEDED, read_route, verify_mission, write_mission
+
 
 def yaw_quaternion(pose, yaw):
     pose.orientation.z = math.sin(yaw / 2)
@@ -248,10 +250,6 @@ def record_graph(node, output):
         node.destroy_subscription(subscription)
 
 
-def write(path, results):
-    path.write_text(json.dumps({"mode": "ros", "results": results}, indent=2) + "\n")
-
-
 @contextmanager
 def open_nav2():
     import rclpy
@@ -273,8 +271,8 @@ def run(route, output, graph=None):
         for point in route["goals"]:
             result = navigation.drive(point)
             results.append(result)
-            write(output, results)
-            if result["status"] != 4:
+            write_mission(output, "ros", results)
+            if result["status"] != SUCCEEDED:
                 raise RuntimeError(f"Nav2 failed goal {point}: {result['status']}")
 
 
@@ -284,8 +282,9 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--graph", type=Path)
     args = parser.parse_args()
-    route = json.loads(args.route.read_text())
+    route = read_route(args.route)
     run(route, args.output, args.graph)
+    verify_mission(args.output, "ros", route["goals"])
 
 
 if __name__ == "__main__":

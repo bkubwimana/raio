@@ -39,7 +39,7 @@ def main(prefix):
     gui_args = "launch_arguments={'gz_args': ['-v4 -g ']}.items(),"
     if source.count(gui_args) != 1:
         raise ValueError("Unexpected upstream Gazebo GUI launch arguments")
-    profile = Path(__file__).resolve().with_name("gazebo.config")
+    profile = Path(__file__).resolve().parents[1] / "gazebo.config"
     command = f"-v4 -g --gui-config {quote(str(profile))} "
     source = source.replace(gui_args, f"launch_arguments={{'gz_args': [{command!r}]}}.items(),")
     ast.parse(source)

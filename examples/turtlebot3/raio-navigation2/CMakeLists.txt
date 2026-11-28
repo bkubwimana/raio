@@ -2,6 +2,15 @@ cmake_minimum_required(VERSION 3.24)
 project(raio_navigation2 LANGUAGES C CXX)
 include(FetchContent)
 
+set(native_dir "${CMAKE_CURRENT_SOURCE_DIR}/native")
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+
+function(prepare_nav2 script)
+  set(path "${CMAKE_CURRENT_SOURCE_DIR}/cmake/${script}.py")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${path}")
+  execute_process(COMMAND "${Python3_EXECUTABLE}" "${path}" ${ARGN} COMMAND_ERROR_IS_FATAL ANY)
+endfunction()
+
 FetchContent_Declare(navigation2
   URL https://codeload.github.com/ros-navigation/navigation2/tar.gz/refs/tags/1.3.14
   URL_HASH SHA256=fc2c952ce93629e5d046adef18edacc841556f8bdb92b6c8cd85a9fe8ed8a7a4
@@ -23,7 +32,7 @@ string(REPLACE "PLUGINLIB_EXPORT_CLASS(nav2_amcl::DifferentialMotionModel, nav2_
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/motion.cpp" "${motion}")
 
 add_library(raio_nav2 SHARED
-  bindings.cpp
+  "${native_dir}/bindings.cpp"
   "${CMAKE_CURRENT_BINARY_DIR}/navfn.cpp"
   "${CMAKE_CURRENT_BINARY_DIR}/motion.cpp"
   "${amcl}/src/pf/pf.c"
@@ -52,17 +61,12 @@ install(FILES "${navfn}/src/navfn.cpp" "${amcl}/src/motion_model/differential_mo
   "${navigation2_SOURCE_DIR}/nav2_core/include/nav2_core/planner_exceptions.hpp"
   DESTINATION raio_navigation2/licenses/source)
 
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(costmap "${navigation2_SOURCE_DIR}/nav2_costmap_2d")
 set(port_headers "${CMAKE_CURRENT_BINARY_DIR}/portable")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS prepare_costmap.py)
-execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/prepare_costmap.py"
-  "${costmap}" "${port_headers}" COMMAND_ERROR_IS_FATAL ANY)
-target_sources(raio_nav2 PRIVATE costmap_bindings.cpp "${costmap}/src/costmap_2d.cpp")
-target_include_directories(raio_nav2 PRIVATE "${port_headers}"
-  "${CMAKE_CURRENT_SOURCE_DIR}" "${costmap}/include" "${navigation2_SOURCE_DIR}/nav2_util/include"
-  "${navfn}/include" "${navigation2_SOURCE_DIR}/nav2_core/include"
-  "${collision}/include")
+prepare_nav2(prepare_costmap "${costmap}" "${port_headers}")
+target_sources(raio_nav2 PRIVATE "${native_dir}/costmap_bindings.cpp" "${costmap}/src/costmap_2d.cpp")
+target_include_directories(raio_nav2 PRIVATE "${port_headers}" "${native_dir}"
+  "${costmap}/include" "${navigation2_SOURCE_DIR}/nav2_util/include")
 install(FILES "${costmap}/src/costmap_2d.cpp" "${costmap}/plugins/inflation_layer.cpp"
   "${costmap}/include/nav2_costmap_2d/costmap_2d.hpp"
   "${costmap}/include/nav2_costmap_2d/cost_values.hpp"
@@ -71,16 +75,12 @@ install(FILES "${costmap}/src/costmap_2d.cpp" "${costmap}/plugins/inflation_laye
   DESTINATION raio_navigation2/licenses/source/costmap)
 
 set(smoother_source "${navigation2_SOURCE_DIR}/nav2_velocity_smoother/src/velocity_smoother.cpp")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS prepare_smoother.py)
-execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/prepare_smoother.py"
-  "${smoother_source}" "${port_headers}/smoother_upstream.inc" COMMAND_ERROR_IS_FATAL ANY)
-target_sources(raio_nav2 PRIVATE smoother_bindings.cpp)
+prepare_nav2(prepare_smoother "${smoother_source}" "${port_headers}/smoother_upstream.inc")
+target_sources(raio_nav2 PRIVATE "${native_dir}/smoother_bindings.cpp")
 install(FILES "${smoother_source}" DESTINATION raio_navigation2/licenses/source/smoother)
 
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS prepare_observation_layers.py)
-execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/prepare_observation_layers.py"
-  "${navigation2_SOURCE_DIR}" "${port_headers}" COMMAND_ERROR_IS_FATAL ANY)
-target_sources(raio_nav2 PRIVATE observation_bindings.cpp
+prepare_nav2(prepare_observation_layers "${navigation2_SOURCE_DIR}" "${port_headers}")
+target_sources(raio_nav2 PRIVATE "${native_dir}/observation_bindings.cpp"
   "${port_headers}/voxel_grid.cpp" "${port_headers}/layered_costmap.cpp")
 install(FILES "${costmap}/plugins/obstacle_layer.cpp" "${costmap}/plugins/voxel_layer.cpp"
   "${costmap}/src/layered_costmap.cpp" "${costmap}/src/costmap_layer.cpp" "${costmap}/src/footprint.cpp"
@@ -99,9 +99,7 @@ install(FILES "${costmap}/plugins/static_layer.cpp" DESTINATION raio_navigation2
 
 set(mppi "${navigation2_SOURCE_DIR}/nav2_mppi_controller")
 set(mppi_generated "${CMAKE_CURRENT_BINARY_DIR}/mppi")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS prepare_mppi.py)
-execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/prepare_mppi.py"
-  "${navigation2_SOURCE_DIR}" "${mppi_generated}" COMMAND_ERROR_IS_FATAL ANY)
+prepare_nav2(prepare_mppi "${navigation2_SOURCE_DIR}" "${mppi_generated}")
 find_package(Threads REQUIRED)
 FetchContent_Declare(xtensor_headers
   URL https://codeload.github.com/xtensor-stack/xtensor/tar.gz/refs/tags/0.25.0
@@ -117,7 +115,7 @@ FetchContent_Declare(xsimd_headers
   SOURCE_SUBDIR headers-only DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 FetchContent_MakeAvailable(xtensor_headers xtl_headers xsimd_headers)
 set(collision "${navigation2_SOURCE_DIR}/nav2_collision_monitor")
-set(mppi_sources mppi_bindings.cpp native_controller.cpp native_navfn.cpp native_collision.cpp
+set(mppi_sources "${native_dir}/mppi_bindings.cpp" "${native_dir}/native_controller.cpp" "${native_dir}/native_navfn.cpp" "${native_dir}/native_collision.cpp"
   "${collision}/src/kinematics.cpp")
 foreach(source optimizer noise_generator critic_manager path_handler footprint_collision_checker
     critics/constraint_critic critics/cost_critic critics/goal_critic critics/goal_angle_critic
@@ -130,7 +128,7 @@ target_link_libraries(raio_mppi PRIVATE raio_nav2 Threads::Threads)
 target_compile_features(raio_mppi PRIVATE cxx_std_17)
 target_compile_definitions(raio_mppi PRIVATE XTENSOR_ENABLE_XSIMD XTENSOR_USE_XSIMD)
 target_include_directories(raio_mppi PRIVATE "${mppi_generated}" "${port_headers}"
-  "${CMAKE_CURRENT_SOURCE_DIR}" "${costmap}/include" "${navigation2_SOURCE_DIR}/nav2_util/include"
+  "${native_dir}" "${costmap}/include" "${navigation2_SOURCE_DIR}/nav2_util/include"
   "${navfn}/include" "${navigation2_SOURCE_DIR}/nav2_core/include"
   "${collision}/include")
 target_include_directories(raio_mppi SYSTEM PRIVATE
@@ -187,10 +185,8 @@ set(BUILD_TESTING OFF CACHE BOOL "")
 add_subdirectory("${behaviortree_cpp_SOURCE_DIR}" "${behaviortree_cpp_BINARY_DIR}" EXCLUDE_FROM_ALL)
 set(nav2_bt "${navigation2_SOURCE_DIR}/nav2_behavior_tree")
 set(generated_tree "${CMAKE_CURRENT_BINARY_DIR}/native-tree")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS prepare_tree.py)
-execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/prepare_tree.py"
-  "${nav2_bt}" "${generated_tree}" COMMAND_ERROR_IS_FATAL ANY)
-add_library(raio_nav2_bt SHARED native_tree.cpp "${generated_tree}/pipeline_sequence.cpp"
+prepare_nav2(prepare_tree "${nav2_bt}" "${generated_tree}")
+add_library(raio_nav2_bt SHARED "${native_dir}/native_tree.cpp" "${generated_tree}/pipeline_sequence.cpp"
   "${generated_tree}/recovery_node.cpp" "${generated_tree}/round_robin_node.cpp"
   "${generated_tree}/rate_controller.cpp")
 target_compile_features(raio_nav2_bt PRIVATE cxx_std_17)
@@ -205,10 +201,8 @@ install(FILES "${behaviortree_cpp_SOURCE_DIR}/LICENSE" DESTINATION raio_navigati
 install(DIRECTORY "${nav2_bt}/plugins/control/" "${nav2_bt}/plugins/decorator/"
   DESTINATION raio_navigation2/licenses/source/tree FILES_MATCHING PATTERN "*.cpp")
 
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS prepare_recovery.py)
-execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/prepare_recovery.py"
-  "${navigation2_SOURCE_DIR}" "${mppi_generated}" COMMAND_ERROR_IS_FATAL ANY)
-target_sources(raio_mppi PRIVATE native_recovery.cpp)
+prepare_nav2(prepare_recovery "${navigation2_SOURCE_DIR}" "${mppi_generated}")
+target_sources(raio_mppi PRIVATE "${native_dir}/native_recovery.cpp")
 install(FILES "${navigation2_SOURCE_DIR}/nav2_behaviors/plugins/spin.cpp"
   "${navigation2_SOURCE_DIR}/nav2_behaviors/plugins/wait.cpp"
   "${navigation2_SOURCE_DIR}/nav2_behaviors/plugins/back_up.cpp"

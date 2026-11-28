@@ -1,12 +1,18 @@
 #!/bin/bash
 set -eo pipefail
 
-if [[ $# -lt 1 || $# -gt 2 || ( $# == 2 && "$2" != --gui ) ]]; then
-    echo "Usage: $0 OUTPUT_DIRECTORY [--gui]" >&2
+if [[ $# -lt 2 || $# -gt 3 || ( $# == 3 && "$3" != --gui ) ]]; then
+    echo "Usage: $0 {raio|raio-nav2|raio-nav2-full} OUTPUT_DIRECTORY [--gui]" >&2
     exit 2
 fi
+mode=$1
+shift
+case "$mode" in
+    raio|raio-nav2|raio-nav2-full) ;;
+    *) echo "Unknown Raio mode: $mode" >&2; exit 2 ;;
+esac
 
-root=$(cd -- "$(dirname -- "$0")" && pwd)
+root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 out=$(realpath -m -- "$1")
 source /opt/ros/jazzy/setup.bash
 source "${RAIO_VENV:-$root/.venv}/bin/activate"
@@ -63,8 +69,8 @@ gz service -s /world/default/create --reqtype gz.msgs.EntityFactory \
     > "$out/launch.log" 2>&1
 grep -q 'data: true' "$out/launch.log"
 echo "Entity creation successful" >> "$out/launch.log"
-if [[ ${RAIO_USE_NAV2:-0} == full ]]; then
-    python3 "$root/prepare-params.py" "$out/params.yaml"
+if [[ $mode == raio-nav2-full ]]; then
+    python3 "$root/scripts/prepare-nav2-params.py" "$out/params.yaml"
     timeout --kill-after=5 120 python3 -u "$root/live_nav2.py" "$root/route.json" "$map" \
         "$out/params.yaml" "$out/mission.json" \
         --robot-description "$assets/urdf/turtlebot3_waffle.urdf" \
@@ -75,7 +81,7 @@ if [[ ${RAIO_USE_NAV2:-0} == full ]]; then
 fi
 
 navigation_args=()
-if [[ ${RAIO_USE_NAV2:-0} == 1 ]]; then
+if [[ $mode == raio-nav2 ]]; then
     navigation_args+=(--nav2)
 fi
 timeout --kill-after=5 120 python3 -u "$root/native.py" "$root/route.json" "$map" "$out/mission.json" "${navigation_args[@]}" \
