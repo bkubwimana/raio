@@ -20,6 +20,7 @@ public:
   virtual void updateBounds(double, double, double, double *, double *, double *, double *) = 0;
   virtual void updateCosts(Costmap2D &, int, int, int, int) = 0;
   virtual void matchSize() {}
+  virtual void reset() {}
   virtual void onFootprintChanged() {}
   bool isCurrent() const {return current_;}
   bool isEnabled() const {return enabled_;}

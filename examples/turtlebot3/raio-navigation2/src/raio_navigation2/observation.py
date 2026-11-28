@@ -56,6 +56,12 @@ class ObservationCostmap:
             self._lib.raio_observation_costmap_destroy(self._instance)
             self._instance = None
 
+    def clear(self):
+        self._lib.raio_observation_costmap_clear.argtypes = [c_void_p]
+        self._lib.raio_observation_costmap_clear.restype = c_int
+        if self._lib.raio_observation_costmap_clear(self._instance):
+            raise RuntimeError("Could not clear the costmap")
+
     def update(self, pose, sensor, points):
         if not self._instance:
             raise RuntimeError("Nav2 observation costmap is closed")

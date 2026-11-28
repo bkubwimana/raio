@@ -81,6 +81,11 @@ class StaticLayer : public CostmapLayer
 {
 public:
   explicit StaticLayer(LayeredCostmap & map) : CostmapLayer(map, "static_layer") {}
+  void reset() override
+  {
+    has_updated_data_ = true;
+    current_ = false;
+  }
   void matchSize() override;
   void updateBounds(double, double, double, double *, double *, double *, double *) override;
   void updateCosts(Costmap2D &, int, int, int, int) override;
@@ -127,6 +132,12 @@ public:
   }
   void updateBounds(double, double, double, double *, double *, double *, double *) override;
   void updateCosts(Costmap2D &, int, int, int, int) override;
+  void reset() override
+  {
+    resetMaps();
+    current_ = false;
+    was_reset_ = true;
+  }
   void observe(Observation observation) {latest_ = std::move(observation);}
 
 protected:
@@ -289,6 +300,25 @@ extern "C" int raio_observation_costmap_update(void * instance, const double * p
     if (data.voxel && voxels != nullptr) {
       auto & layer = static_cast<nav2_costmap_2d::VoxelLayer &>(*data.layer);
       std::copy_n(layer.voxels(), grid.getSizeInCellsX() * grid.getSizeInCellsY(), voxels);
+    }
+    return 0;
+  } catch (...) {
+    return -1;
+  }
+}
+
+extern "C" int raio_observation_costmap_clear(void * instance)
+{
+  if (!instance) {
+    return -1;
+  }
+  auto & map = static_cast<ObservationCostmap *>(instance)->map;
+  auto * costmap = map.getCostmap();
+  std::lock_guard<nav2_costmap_2d::Costmap2D::mutex_t> guard(*costmap->getMutex());
+  costmap->resetMap(0, 0, costmap->getSizeInCellsX(), costmap->getSizeInCellsY());
+  try {
+    for (const auto & plugin : *map.getPlugins()) {
+      plugin->reset();
     }
     return 0;
   } catch (...) {

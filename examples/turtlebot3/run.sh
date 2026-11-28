@@ -1,9 +1,9 @@
 #!/bin/bash
 set -eo pipefail
 
-if [[ $# -lt 2 || $# -gt 3 || ( "$1" != ros && "$1" != raio && "$1" != raio-nav2 ) ||
+if [[ $# -lt 2 || $# -gt 3 || ( "$1" != ros && "$1" != raio && "$1" != raio-nav2 && "$1" != raio-nav2-full ) ||
       ( $# == 3 && "$3" != --gui ) ]]; then
-    echo "Usage: $0 {ros|raio|raio-nav2} OUTPUT_DIRECTORY [--gui]" >&2
+    echo "Usage: $0 {ros|raio|raio-nav2|raio-nav2-full} OUTPUT_DIRECTORY [--gui]" >&2
     exit 2
 fi
 
@@ -12,6 +12,7 @@ mode=$1
 shift
 case "$mode" in
     raio) exec bash "$root/run-native.sh" "$@" ;;
+    raio-nav2-full) RAIO_USE_NAV2=full exec bash "$root/run-native.sh" "$@" ;;
     raio-nav2) RAIO_USE_NAV2=1 exec bash "$root/run-native.sh" "$@" ;;
 esac
 out=$(realpath -m -- "$1")
@@ -46,6 +47,10 @@ cleanup() {
     wait "$launcher" 2>/dev/null || true
 }
 trap cleanup EXIT
-timeout --kill-after=10 260 python3 "$root/mission.py" "$root/route.json" "$out/mission.json" \
+graph_args=()
+if [[ ${NAV2_RECORD_GRAPH:-0} == 1 ]]; then
+    graph_args=(--graph "$out/ros-graph.json")
+fi
+timeout --kill-after=10 260 python3 "$root/mission.py" "$root/route.json" "$out/mission.json" "${graph_args[@]}" \
     > "$out/mission.log" 2>&1
 echo "TurtleBot3 completed both goals. Results are in $out/mission.json"

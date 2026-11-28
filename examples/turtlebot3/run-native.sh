@@ -63,6 +63,17 @@ gz service -s /world/default/create --reqtype gz.msgs.EntityFactory \
     > "$out/launch.log" 2>&1
 grep -q 'data: true' "$out/launch.log"
 echo "Entity creation successful" >> "$out/launch.log"
+if [[ ${RAIO_USE_NAV2:-0} == full ]]; then
+    python3 "$root/prepare-params.py" "$out/params.yaml"
+    timeout --kill-after=5 120 python3 -u "$root/live_nav2.py" "$root/route.json" "$map" \
+        "$out/params.yaml" "$out/mission.json" \
+        --robot-description "$assets/urdf/turtlebot3_waffle.urdf" \
+        > "$out/mission.log" 2>&1
+    test -s "$out/mission.json"
+    echo "TurtleBot3 reached both goals. Results are in $out/mission.json"
+    exit
+fi
+
 navigation_args=()
 if [[ ${RAIO_USE_NAV2:-0} == 1 ]]; then
     navigation_args+=(--nav2)

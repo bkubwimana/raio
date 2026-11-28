@@ -31,6 +31,12 @@ public:
 
   void updateCosts(Costmap2D &, int, int, int, int) override;
   void matchSize() override;
+  void reset() override
+  {
+    matchSize();
+    current_ = false;
+    need_reinflation_ = true;
+  }
   void onFootprintChanged() override;
   void updateBounds(double, double, double, double *, double *, double *, double *) override;
 

@@ -205,6 +205,49 @@ class Nav2:
         self.node.destroy_node()
 
 
+
+def record_graph(node, output):
+    from rclpy.action.graph import get_action_client_names_and_types_by_node
+    from rclpy.action.graph import get_action_server_names_and_types_by_node
+    from rclpy.node import NodeNameNonExistentError
+
+    edges = {}
+    for name, namespace in sorted(set(node.get_node_names_and_namespaces())):
+        address = namespace.rstrip("/") + "/" + name
+        try:
+            edges[address] = {
+                "publishers": node.get_publisher_names_and_types_by_node(name, namespace),
+                "subscribers": node.get_subscriber_names_and_types_by_node(name, namespace),
+                "action_servers": get_action_server_names_and_types_by_node(node, name, namespace),
+                "action_clients": get_action_client_names_and_types_by_node(node, name, namespace),
+            }
+        except NodeNameNonExistentError:
+            continue
+    output.write_text(json.dumps(edges, indent=2) + "\n")
+
+    from nav_msgs.msg import OccupancyGrid
+    from rclpy.qos import DurabilityPolicy, QoSProfile
+    import rclpy
+
+    def save_map(message):
+        info = message.info
+        map_file = output.with_name("ros-map.json")
+        map_file.write_text(json.dumps({
+            "size": [info.width, info.height], "resolution": info.resolution,
+            "origin": [info.origin.position.x, info.origin.position.y],
+            "cells": list(message.data),
+        }) + "\n")
+
+    qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+    subscription = node.create_subscription(OccupancyGrid, "map", save_map, qos)
+    deadline = monotonic() + 3.0
+    try:
+        while monotonic() < deadline and not output.with_name("ros-map.json").exists():
+            rclpy.spin_once(node, timeout_sec=0.1)
+    finally:
+        node.destroy_subscription(subscription)
+
+
 def write(path, results):
     path.write_text(json.dumps({"mode": "ros", "results": results}, indent=2) + "\n")
 
@@ -221,10 +264,12 @@ def open_nav2():
         rclpy.try_shutdown()
 
 
-def run(route, output):
+def run(route, output, graph=None):
     results = []
     with open_nav2() as navigation:
         navigation.start(route["initial"], "velocity_smoother")
+        if graph is not None:
+            record_graph(navigation.node, graph)
         for point in route["goals"]:
             result = navigation.drive(point)
             results.append(result)
@@ -237,9 +282,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("route", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--graph", type=Path)
     args = parser.parse_args()
     route = json.loads(args.route.read_text())
-    run(route, args.output)
+    run(route, args.output, args.graph)
 
 
 if __name__ == "__main__":

@@ -60,7 +60,9 @@ execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/pre
   "${costmap}" "${port_headers}" COMMAND_ERROR_IS_FATAL ANY)
 target_sources(raio_nav2 PRIVATE costmap_bindings.cpp "${costmap}/src/costmap_2d.cpp")
 target_include_directories(raio_nav2 PRIVATE "${port_headers}"
-  "${CMAKE_CURRENT_SOURCE_DIR}" "${costmap}/include" "${navigation2_SOURCE_DIR}/nav2_util/include")
+  "${CMAKE_CURRENT_SOURCE_DIR}" "${costmap}/include" "${navigation2_SOURCE_DIR}/nav2_util/include"
+  "${navfn}/include" "${navigation2_SOURCE_DIR}/nav2_core/include"
+  "${collision}/include")
 install(FILES "${costmap}/src/costmap_2d.cpp" "${costmap}/plugins/inflation_layer.cpp"
   "${costmap}/include/nav2_costmap_2d/costmap_2d.hpp"
   "${costmap}/include/nav2_costmap_2d/cost_values.hpp"
@@ -114,8 +116,10 @@ FetchContent_Declare(xsimd_headers
   URL_HASH SHA256=73f94a051278ef3da4533b691d31244d12074d5d71107473a9fd8d7be15f0110
   SOURCE_SUBDIR headers-only DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 FetchContent_MakeAvailable(xtensor_headers xtl_headers xsimd_headers)
-set(mppi_sources mppi_bindings.cpp)
-foreach(source optimizer noise_generator critic_manager footprint_collision_checker
+set(collision "${navigation2_SOURCE_DIR}/nav2_collision_monitor")
+set(mppi_sources mppi_bindings.cpp native_controller.cpp native_navfn.cpp native_collision.cpp
+  "${collision}/src/kinematics.cpp")
+foreach(source optimizer noise_generator critic_manager path_handler footprint_collision_checker
     critics/constraint_critic critics/cost_critic critics/goal_critic critics/goal_angle_critic
     critics/path_align_critic critics/path_follow_critic critics/path_angle_critic
     critics/prefer_forward_critic)
@@ -126,7 +130,9 @@ target_link_libraries(raio_mppi PRIVATE raio_nav2 Threads::Threads)
 target_compile_features(raio_mppi PRIVATE cxx_std_17)
 target_compile_definitions(raio_mppi PRIVATE XTENSOR_ENABLE_XSIMD XTENSOR_USE_XSIMD)
 target_include_directories(raio_mppi PRIVATE "${mppi_generated}" "${port_headers}"
-  "${CMAKE_CURRENT_SOURCE_DIR}" "${costmap}/include" "${navigation2_SOURCE_DIR}/nav2_util/include")
+  "${CMAKE_CURRENT_SOURCE_DIR}" "${costmap}/include" "${navigation2_SOURCE_DIR}/nav2_util/include"
+  "${navfn}/include" "${navigation2_SOURCE_DIR}/nav2_core/include"
+  "${collision}/include")
 target_include_directories(raio_mppi SYSTEM PRIVATE
   "${xtensor_headers_SOURCE_DIR}/include" "${xtl_headers_SOURCE_DIR}/include"
   "${xsimd_headers_SOURCE_DIR}/include")
@@ -153,3 +159,58 @@ install(FILES "${costmap}/src/footprint_collision_checker.cpp"
   "${costmap}/include/nav2_costmap_2d/footprint_collision_checker.hpp"
   "${navigation2_SOURCE_DIR}/nav2_util/include/nav2_util/line_iterator.hpp"
   DESTINATION raio_navigation2/licenses/source/mppi)
+
+install(FILES "${navfn}/src/navfn_planner.cpp"
+  "${navfn}/include/nav2_navfn_planner/navfn_planner.hpp"
+  "${navigation2_SOURCE_DIR}/nav2_controller/plugins/simple_goal_checker.cpp"
+  "${navigation2_SOURCE_DIR}/nav2_controller/plugins/simple_progress_checker.cpp"
+  "${navigation2_SOURCE_DIR}/nav2_util/include/nav2_util/geometry_utils.hpp"
+  DESTINATION raio_navigation2/licenses/source/mppi)
+
+install(FILES "${collision}/src/collision_monitor_node.cpp" "${collision}/src/polygon.cpp"
+  "${collision}/src/kinematics.cpp"
+  "${collision}/include/nav2_collision_monitor/types.hpp"
+  "${collision}/include/nav2_collision_monitor/kinematics.hpp"
+  DESTINATION raio_navigation2/licenses/source/mppi)
+
+FetchContent_Declare(behaviortree_cpp
+  URL https://codeload.github.com/BehaviorTree/BehaviorTree.CPP/tar.gz/refs/tags/4.11.0
+  URL_HASH SHA256=90a57a10c31beb95e8c5acc34521fc6bc55ce2c662ddba8cd2d53358b37586e7
+  SOURCE_SUBDIR downloaded-only DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+FetchContent_MakeAvailable(behaviortree_cpp)
+set(CMAKE_DISABLE_FIND_PACKAGE_ament_cmake TRUE)
+set(BTCPP_BUILD_TOOLS OFF CACHE BOOL "")
+set(BTCPP_EXAMPLES OFF CACHE BOOL "")
+set(BTCPP_GROOT_INTERFACE OFF CACHE BOOL "")
+set(BTCPP_SQLITE_LOGGING OFF CACHE BOOL "")
+set(BUILD_TESTING OFF CACHE BOOL "")
+add_subdirectory("${behaviortree_cpp_SOURCE_DIR}" "${behaviortree_cpp_BINARY_DIR}" EXCLUDE_FROM_ALL)
+set(nav2_bt "${navigation2_SOURCE_DIR}/nav2_behavior_tree")
+set(generated_tree "${CMAKE_CURRENT_BINARY_DIR}/native-tree")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS prepare_tree.py)
+execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/prepare_tree.py"
+  "${nav2_bt}" "${generated_tree}" COMMAND_ERROR_IS_FATAL ANY)
+add_library(raio_nav2_bt SHARED native_tree.cpp "${generated_tree}/pipeline_sequence.cpp"
+  "${generated_tree}/recovery_node.cpp" "${generated_tree}/round_robin_node.cpp"
+  "${generated_tree}/rate_controller.cpp")
+target_compile_features(raio_nav2_bt PRIVATE cxx_std_17)
+target_link_libraries(raio_nav2_bt PRIVATE behaviortree_cpp)
+target_include_directories(raio_nav2_bt PRIVATE "${nav2_bt}/include")
+set_target_properties(raio_nav2_bt PROPERTIES INSTALL_RPATH "$ORIGIN")
+install(TARGETS raio_nav2_bt behaviortree_cpp LIBRARY DESTINATION raio_navigation2)
+install(FILES "${navigation2_SOURCE_DIR}/nav2_bt_navigator/behavior_trees/navigate_to_pose_w_replanning_and_recovery.xml"
+  DESTINATION raio_navigation2)
+install(FILES "${behaviortree_cpp_SOURCE_DIR}/LICENSE" DESTINATION raio_navigation2/licenses
+  RENAME behaviortree_cpp.LICENSE)
+install(DIRECTORY "${nav2_bt}/plugins/control/" "${nav2_bt}/plugins/decorator/"
+  DESTINATION raio_navigation2/licenses/source/tree FILES_MATCHING PATTERN "*.cpp")
+
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS prepare_recovery.py)
+execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/prepare_recovery.py"
+  "${navigation2_SOURCE_DIR}" "${mppi_generated}" COMMAND_ERROR_IS_FATAL ANY)
+target_sources(raio_mppi PRIVATE native_recovery.cpp)
+install(FILES "${navigation2_SOURCE_DIR}/nav2_behaviors/plugins/spin.cpp"
+  "${navigation2_SOURCE_DIR}/nav2_behaviors/plugins/wait.cpp"
+  "${navigation2_SOURCE_DIR}/nav2_behaviors/plugins/back_up.cpp"
+  "${navigation2_SOURCE_DIR}/nav2_behaviors/include/nav2_behaviors/plugins/drive_on_heading.hpp"
+  DESTINATION raio_navigation2/licenses/source/recovery)

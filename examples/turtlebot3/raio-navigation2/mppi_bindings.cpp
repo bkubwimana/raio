@@ -1,6 +1,7 @@
 #include <cstring>
 
-#include "mppi_runtime.hpp"
+#include "native_controller.hpp"
+#include "nav2_mppi_controller/tools/path_handler.hpp"
 #include "native_footprint.hpp"
 #include "nav2_mppi_controller/optimizer.hpp"
 #include "nav2_mppi_controller/critics/constraint_critic.hpp"
@@ -42,8 +43,14 @@ struct Controller
   mppi::ParametersHandler params;
   std::shared_ptr<nav2_costmap_2d::Costmap2DROS> map;
   mppi::Optimizer optimizer;
-  nav2_core::GoalChecker goal_checker{};
-  bool initialized = false;
+  nav2_controller::SimpleGoalChecker goal_checker{0.25, 0.25, true, false};
+  nav2_controller::SimpleProgressChecker progress_checker{0.5, 10'000'000'000};
+  mppi::PathHandler path_handler;
+  std::shared_ptr<PlanTransform> frames = std::make_shared<PlanTransform>();
+  double failure_tolerance = 0.3;
+  double thresholds[3]{0.001, 0.5, 0.001};
+  std::int64_t last_valid_command{};
+  bool initialized = false, following = false;
 };
 
 Pose poseAt(const double * xyz)
@@ -63,6 +70,15 @@ int call(Method method)
   } catch (const nav2_core::NoValidControl & error) {
     last_error = error.what();
     return 1;
+  } catch (const nav2_core::FailedToMakeProgress & error) {
+    last_error = error.what();
+    return 3;
+  } catch (const nav2_core::InvalidPath & error) {
+    last_error = error.what();
+    return 4;
+  } catch (const nav2_core::ControllerTFError & error) {
+    last_error = error.what();
+    return 5;
   } catch (const std::exception & error) {
     last_error = error.what();
     return -1;
@@ -139,7 +155,20 @@ int raio_mppi_initialize(Controller * controller, double resolution, double robo
     layered.addPlugin(nav2_costmap_2d::makeInflation(
       layered, inflation_radius, cost_scaling, layered.getInscribedRadius(), false, false));
     layered.resizeMap(1, 1, resolution, 0, 0);
-    controller->goal_checker.xy_tolerance = xy_goal_tolerance;
+    auto get = controller->params.getParamGetter("");
+    double yaw, radius, allowance;
+    bool stateful, symmetric;
+    get(yaw, "general_goal_checker.yaw_goal_tolerance", 0.25);
+    get(stateful, "general_goal_checker.stateful", true);
+    get(symmetric, "general_goal_checker.symmetric_yaw_tolerance", false);
+    get(radius, "progress_checker.required_movement_radius", 0.5);
+    get(allowance, "progress_checker.movement_time_allowance", 10.0);
+    get(controller->failure_tolerance, "failure_tolerance", 0.3);
+    get(controller->thresholds[0], "min_x_velocity_threshold", 0.001);
+    get(controller->thresholds[1], "min_y_velocity_threshold", 0.5);
+    get(controller->thresholds[2], "min_theta_velocity_threshold", 0.001);
+    controller->goal_checker = {xy_goal_tolerance, yaw, stateful, symmetric};
+    controller->progress_checker = {radius, static_cast<std::int64_t>(allowance * 1e9)};
     controller->optimizer.initialize(controller->context, "FollowPath", controller->map,
       &controller->params);
     controller->initialized = true;
@@ -175,4 +204,114 @@ int raio_mppi_step(Controller * controller, const double * robot, const double *
     command[2] = result.twist.angular.z;
   });
 }
+}
+
+namespace raio_mppi
+{
+void loadCostmap(Controller & controller, const unsigned char * costs,
+  unsigned int width, unsigned int height, double origin_x, double origin_y)
+{
+  if (!controller.initialized || width == 0 || height == 0) {
+    throw std::invalid_argument("An initialized MPPI controller and local costmap are required");
+  }
+  auto * map = controller.map->getCostmap();
+  if (map->getSizeInCellsX() != width || map->getSizeInCellsY() != height ||
+    map->getOriginX() != origin_x || map->getOriginY() != origin_y)
+  {
+    map->resizeMap(width, height, map->getResolution(), origin_x, origin_y);
+  }
+  std::memcpy(map->getCharMap(), costs, static_cast<std::size_t>(width) * height);
+}
+
+builtin_interfaces::msg::Time timeAt(std::int64_t ns)
+{
+  return {static_cast<std::int32_t>(ns / 1'000'000'000),
+    static_cast<std::uint32_t>(ns % 1'000'000'000)};
+}
+}
+
+extern "C" int raio_mppi_set_plan(Controller * controller, const double * points,
+  std::size_t count, bool start, std::int64_t now, unsigned int width, unsigned int height)
+{
+  return raio_mppi::call([&] {
+    if (!controller->initialized || count == 0 || width == 0 || height == 0) {
+      throw nav2_core::InvalidPath("FollowPath needs a non-empty plan and valid costmap");
+    }
+    auto * map = controller->map->getCostmap();
+    if (!controller->following) {
+      map->resizeMap(width, height, map->getResolution(), 0, 0);
+      controller->path_handler.initialize(
+        controller->context, "FollowPath", controller->map, controller->frames,
+        &controller->params);
+      controller->following = true;
+    }
+    raio_mppi::Path path;
+    path.header = {raio_mppi::timeAt(now), "map"};
+    path.poses.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) {
+      path.poses.push_back({path.header, raio_mppi::poseAt(points + i * 3)});
+    }
+    controller->path_handler.setPath(path);
+    controller->goal_checker.reset();
+    if (start) {
+      controller->progress_checker.reset();
+      controller->last_valid_command = now;
+    }
+  });
+}
+
+extern "C" int raio_mppi_follow(Controller * controller, std::int64_t now,
+  const double * odom_pose, const double * map_from_odom, const double * speed,
+  const unsigned char * cells, unsigned int width, unsigned int height,
+  double origin_x, double origin_y, double * command)
+{
+  bool reached = false;
+  const int status = raio_mppi::call([&] {
+    raio_mppi::loadCostmap(*controller, cells, width, height, origin_x, origin_y);
+    if (!controller->following) {
+      throw nav2_core::InvalidPath("FollowPath has no current global plan");
+    }
+    controller->frames->update({map_from_odom[0], map_from_odom[1], map_from_odom[2]});
+    auto stamp = raio_mppi::timeAt(now);
+    raio_mppi::PoseStamped pose{{stamp, "odom"}, raio_mppi::poseAt(odom_pose)};
+    double velocity[3];
+    for (int i = 0; i < 3; ++i) {
+      velocity[i] = std::abs(speed[i]) > controller->thresholds[i] ? speed[i] : 0.0;
+    }
+    const raio_mppi::Twist twist{{velocity[0], velocity[1], 0}, {0, 0, velocity[2]}};
+    const auto goal = controller->path_handler.getTransformedGoal(stamp);
+    if (controller->goal_checker.isGoalReached(pose.pose, goal.pose, twist)) {
+      reached = true;
+      std::fill_n(command, 3, 0.0);
+      return;
+    }
+    if (!controller->progress_checker.update(pose, now)) {
+      throw nav2_core::FailedToMakeProgress("FollowPath failed to make progress");
+    }
+    const auto local_plan = controller->path_handler.transformPath(pose);
+    try {
+      const auto result = controller->optimizer.evalControl(
+        pose, twist, local_plan, goal.pose, &controller->goal_checker);
+      command[0] = result.twist.linear.x;
+      command[1] = result.twist.linear.y;
+      command[2] = result.twist.angular.z;
+      controller->last_valid_command = now;
+    } catch (const nav2_core::NoValidControl &) {
+      const auto tolerance = controller->failure_tolerance;
+      if (tolerance != -1.0 && (tolerance <= 0.0 ||
+        now - controller->last_valid_command > tolerance * 1e9))
+      {
+        throw;
+      }
+      std::fill_n(command, 3, 0.0);
+    }
+  });
+  return status == 0 && reached ? 2 : status;
+}
+
+extern "C" void raio_mppi_reset(Controller * controller)
+{
+  if (controller->initialized) {
+    controller->optimizer.reset();
+  }
 }

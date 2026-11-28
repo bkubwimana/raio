@@ -1,47 +1,36 @@
 ---
 sidebar_position: 2
 title: TurtleBot3
-description: End-to-end TurtleBot3 navigation with Raio and ROS 2 Nav2 in Gazebo.
+description: TurtleBot3 navigation with Nav2 on Raio and ROS 2 in Gazebo.
 ---
 
 import useBaseUrl from "@docusaurus/useBaseUrl";
-import controlDiagram from "./assets/turtlebot3-control.png";
-import controlDiagramMobile from "./assets/turtlebot3-control-mobile.png";
 
-A TurtleBot3 Waffle drives to two goals in Gazebo Harmonic. The Raio demo
-uses upstream AMCL for localization and NavFn for planning, with Raio's
-example path follower and LiDAR obstacle guard. The reference runs stock
-Nav2 on ROS 2. Both use the same robot, map, start, and goals.
+A TurtleBot3 Waffle drives to two goals in Gazebo Harmonic. Both runs use
+the same world, robot, map, starting pose, and goals. The Raio application
+runs the Nav2 **NavigateToPose** tree with the upstream AMCL, NavFn, and
+MPPI algorithms, live costmaps, velocity smoothing, collision monitoring,
+and recovery actions. The ROS 2 reference runs Nav2 1.3.14 on Jazzy.
 
-## Watch the robot
+## Watch the route
 
-Both clips show the two-goal route at 2× speed with the same Gazebo follow camera.
+The videos show actual Gazebo runs at 2× speed with the same follow camera.
 
-<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 360px), 1fr))", gap: "1rem" }}>
+<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 340px), 1fr))", gap: "1rem" }}>
   <figure style={{ margin: 0 }}>
     <video
-      aria-label="TurtleBot3 navigating in Raio with AMCL and NavFn"
-      autoPlay
-      controls
-      loop
-      muted
-      playsInline
-      preload="metadata"
+      aria-label="TurtleBot3 completing the two goals with Nav2 on Raio"
+      controls loop muted playsInline preload="metadata"
       poster={useBaseUrl("media/turtlebot3/raio-nav2-follow.png")}
       src={useBaseUrl("media/turtlebot3/raio-nav2-follow-2x.mp4")}
       style={{ width: "100%" }}
     />
-    <figcaption>Raio with AMCL and NavFn</figcaption>
+    <figcaption>Nav2 on Raio</figcaption>
   </figure>
   <figure style={{ margin: 0 }}>
     <video
-      aria-label="TurtleBot3 navigating with ROS 2 Nav2"
-      autoPlay
-      controls
-      loop
-      muted
-      playsInline
-      preload="metadata"
+      aria-label="TurtleBot3 completing the two goals with stock Nav2 on ROS 2"
+      controls loop muted playsInline preload="metadata"
       poster={useBaseUrl("media/turtlebot3/stock-nav2-follow.png")}
       src={useBaseUrl("media/turtlebot3/stock-nav2-follow-2x.mp4")}
       style={{ width: "100%" }}
@@ -50,106 +39,54 @@ Both clips show the two-goal route at 2× speed with the same Gazebo follow came
   </figure>
 </div>
 
-The map shows the position estimates recorded during the two filmed runs. Dashed circles show each stack's goal tolerances.
+The paths below use the position estimates recorded for the videos. Dots
+mark where each navigator reported success. Dashed circles show the 25 cm
+position tolerance around each goal.
 
-![One recorded trajectory per stack on the same map. Both traces end inside their goal tolerance circles.](./assets/turtlebot3-routes.png)
-
-## Node graphs
-
-<picture>
-  <source media="(max-width: 640px)" srcSet={controlDiagramMobile} />
-  <img
-    src={controlDiagram}
-    alt="Sensor-to-wheel paths for the two filmed runs. Raio uses AMCL, NavFn, its path follower and its obstacle guard. Stock Nav2 feeds global and local costmaps into its planner and MPPI controller, then applies smoothing and collision monitoring."
-    loading="lazy"
-  />
-</picture>
-
-Raio reads LiDAR and wheel odometry through Gazebo Transport.
-`AmclLocalization` matches the scans to the map. `RouteNavigation` calls
-NavFn and steers along its path. `ObstacleGuard` can stop forward motion
-before `GazeboTransport` sends the wheel command.
-
-![Graph generated from the Raio application used in the recording.](./assets/turtlebot3-nav2-raio-nodes.svg)
+![Estimated TurtleBot3 paths on the saved map. Both runs complete both goals.](./assets/turtlebot3-routes.png)
 
 ## Results
 
-Each configuration completed three earlier headless trials on the same
-two-goal route. The headless trials used an Intel i7-8700 host with a
-three-CPU container quota. Times are medians after initialization.
+Both stacks ran three alternating headless trials in a three-CPU container
+on the same Intel Core i7-8700 host. Times are medians of the two goal durations
+added together, from submission through success after initialization.
+Simulated time comes from the Gazebo world clock.
 
-| Stack | Goals reached | Simulated time (s) | Elapsed time (s) |
-| --- | ---: | ---: | ---: |
-| Raio with AMCL and NavFn | 6/6 | 16.70 | 16.72 |
-| Stock Nav2 on ROS 2 | 6/6 | 17.99 | 23.46 |
+| Stack | Goals reached | Simulated time (s) | Elapsed time (s) | Distance by wheel odometry (m) |
+| --- | ---: | ---: | ---: | ---: |
+| Nav2 on Raio | 6/6 | 17.31 | 17.32 | 6.00 |
+| Stock Nav2 on ROS 2 | 6/6 | 17.72 | 19.64 | 6.07 |
 
-The Raio demo feeds NavFn the example's inflated map and uses its own
-path follower and stop guard. Stock Nav2 uses live costmaps, MPPI,
-a collision monitor, and recovery behavior. The timing covers both
-implementations as configured.
+These are route measurements. Elapsed time includes how quickly Gazebo
+advances under each stack's process load. Gazebo advanced at a median of
+1.00 simulated seconds per elapsed second on Raio and 0.90 on ROS 2 in
+these trials.
 
-## Upstream Nav2 algorithms in Raio
+## Node graphs
 
-The [Raio Navigation2 package](https://github.com/raio-robotics/raio/tree/main/examples/turtlebot3/raio-navigation2)
-runs upstream components with Raio interfaces. The live Raio demo uses
-AMCL and NavFn. The sections below show separate component replays,
-including the ported stock global and local costmaps.
+Raio reads the Gazebo clock, LiDAR, and wheel odometry directly. TF2 aligns
+scans with odometry, AMCL estimates the pose on the map, and Nav2 updates
+the global and rolling local costmaps from the live scans. The behavior tree
+calls NavFn and MPPI. The velocity smoother and collision monitor process
+the commands before Gazebo receives them.
 
-## Nav2 component validation
+![The live Raio node graph with labeled sensor, pose, costmap, recovery, and motor connections.](./assets/turtlebot3-nav2-raio-layout.svg)
 
-We also validated the upstream Nav2 1.3.14 costmap inflation layer and open-loop velocity smoother inside Raio against outputs captured from the stock Nav2 nodes.
+<details>
+<summary>Raio-generated port diagram</summary>
 
-| Component | What matched |
-| --- | --- |
-| Costmap inflation | All 8,192 cells across two 64×64 costmaps |
-| Open-loop velocity smoother | All 36 output commands and silence after the timeout stop |
+![Raio graph from the live application with Gazebo, AMCL, layered costmaps, the behavior tree and action servers, velocity smoothing, and collision monitoring.](./assets/turtlebot3-nav2-raio-nodes.svg)
 
-![Raio graph connecting uninflated costmap fixtures to Nav2InflationLayer and CostmapComparison.](./assets/turtlebot3-nav2-inflation.svg)
+</details>
 
-![Raio graph connecting CommandReplay to Nav2VelocitySmoother and VelocityComparison.](./assets/turtlebot3-nav2-smoother.svg)
+The ROS 2 graph shows the route's principal topics and actions captured
+from the running Nav2 reference.
 
-These two checks test static map inflation and velocity smoothing in isolation; in the full ROS 2 Nav2 stack, LiDAR updates dynamic costmap obstacles, MPPI picks wheel commands, and the behavior tree drives recovery.
+![ROS 2 topic and action connections observed in the running Nav2 reference.](./assets/turtlebot3-nav2-ros-nodes.svg)
 
-## Stock Nav2 costmaps in Raio
+The example covers the two-goal **NavigateToPose** mission, including the
+tree's clear-costmap, spin, wait, and backup branches. Recovery actions
+were exercised separately. Waypoint following, route-server navigation,
+and docking are outside this example.
 
-The global costmap uses Nav2's static, obstacle, and inflation layers. The
-rolling local costmap uses Nav2's voxel and inflation layers. Both use
-the upstream layered costmap composer.
-
-| Raio component | Stock Nav2 comparison |
-| --- | --- |
-| Global costmap | 14,400 cells matched across four updates |
-| Rolling local costmap | 14,400 cells and 14,400 voxel columns matched across four updates |
-
-The fixtures pass timestamp-aligned point clouds, sensor origins, and robot
-poses into the Raio nodes. They cover obstacle marking, ray clearing, and a
-rolling window shift while the previous scan remains buffered.
-
-![Raio-generated graph for the composed global costmap comparison.](./assets/turtlebot3-nav2-global-costmap.svg)
-
-![Raio-generated graph for the composed local costmap comparison.](./assets/turtlebot3-nav2-local-costmap.svg)
-
-## Costmap update timing
-
-We timed the same Nav2 costmap update function on identical 60×60
-fixtures. Each result uses 72 steady-state updates from two trials.
-The tests ran on the same CPU core.
-
-| Costmap | Stock Nav2 p50 (µs) | Nav2 on Raio p50 (µs) |
-| --- | ---: | ---: |
-| Global | 302 | 314 |
-| Rolling local | 1333 | 243 |
-
-Stock Nav2 publishes a voxel visualization inside the timed call.
-Raio exports the voxel data after that call. Disabling the stock
-visualization reduced its rolling local median to 268 µs
-and produced the same 2D costmap.
-
-![Vertical bars show median costmap update times and diamonds show p95. The separate local stock run disabled voxel visualization.](./assets/turtlebot3-nav2-costmap-timing.png)
-
-These timings cover the costmap update function. The full mission
-also includes sensor transport, navigation, and motor commands.
-
-## Run the example
-
-See the [TurtleBot3 example README](https://github.com/raio-robotics/raio/tree/main/examples/turtlebot3) for provisioning and run commands.
+[Run the TurtleBot3 example](https://github.com/raio-robotics/raio/tree/main/examples/turtlebot3)
