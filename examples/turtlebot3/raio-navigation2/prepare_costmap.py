@@ -48,3 +48,6 @@ update = update.replace(
 (target / "inflation_data.hpp").write_text(preserve_notice(header, "#ifndef") + data)
 (target / "inflation_methods.hpp").write_text(preserve_notice(header, "#ifndef") + cost + lookups)
 (target / "inflation_update.inc").write_text(preserve_notice(plugin, "#include") + update)
+
+bounds = between(plugin, "void\nInflationLayer::matchSize(", "void\nInflationLayer::updateCosts(")
+(target / "inflation_bounds.inc").write_text(preserve_notice(plugin, "#include") + bounds)

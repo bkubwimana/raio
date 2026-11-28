@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 // Data shapes used by the ROS-independent Costmap2D methods.
@@ -24,6 +25,7 @@ struct OccupancyGrid
       geometry_msgs::msg::Point position;
     } origin;
   } info;
+  struct Header {std::string frame_id;} header;
   std::vector<std::int8_t> data;
 };
 }

@@ -18,3 +18,15 @@ The resulting wheel bundles the upstream notices, relevant source files, and the
 - **Velocity smoother**: [`smoother_reference.py`](validation/smoother_reference.py) records the stock Nav2 smoother using TurtleBot3 parameters and a controlled clock, and [`smoother_replay.py`](smoother_replay.py) checks every output frame plus silence after the final timeout stop.
 
 Both replay scripts accept `--diagram <path>` to export the exact Raio node graph they execute.
+
+## Stock TurtleBot3 costmaps
+
+The global map uses Nav2's static, obstacle, and inflation layers. The
+rolling local map uses Nav2's voxel and inflation layers. Both use the
+upstream layered costmap update loop. The Raio observation node accepts an
+already transformed point cloud, sensor origin, and robot pose.
+
+[The stock capture script](validation/observation_reference.py) records the
+four point-cloud and robot-pose fixtures. [The Raio replay](observation_replay.py)
+checks the origins, cost values, and voxel columns against those captures.
+The replay's diagram flag renders the same nodes that execute the fixture.

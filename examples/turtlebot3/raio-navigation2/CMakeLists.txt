@@ -74,3 +74,23 @@ execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/pre
   "${smoother_source}" "${port_headers}/smoother_upstream.inc" COMMAND_ERROR_IS_FATAL ANY)
 target_sources(raio_nav2 PRIVATE smoother_bindings.cpp)
 install(FILES "${smoother_source}" DESTINATION raio_navigation2/licenses/source/smoother)
+
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS prepare_observation_layers.py)
+execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/prepare_observation_layers.py"
+  "${navigation2_SOURCE_DIR}" "${port_headers}" COMMAND_ERROR_IS_FATAL ANY)
+target_sources(raio_nav2 PRIVATE observation_bindings.cpp
+  "${port_headers}/voxel_grid.cpp" "${port_headers}/layered_costmap.cpp")
+install(FILES "${costmap}/plugins/obstacle_layer.cpp" "${costmap}/plugins/voxel_layer.cpp"
+  "${costmap}/src/layered_costmap.cpp" "${costmap}/src/costmap_layer.cpp" "${costmap}/src/footprint.cpp"
+  "${costmap}/include/nav2_costmap_2d/layered_costmap.hpp"
+  "${costmap}/include/nav2_costmap_2d/costmap_math.hpp"
+  "${costmap}/include/nav2_costmap_2d/voxel_layer.hpp"
+  "${navigation2_SOURCE_DIR}/nav2_voxel_grid/src/voxel_grid.cpp"
+  "${navigation2_SOURCE_DIR}/nav2_voxel_grid/include/nav2_voxel_grid/voxel_grid.hpp"
+  DESTINATION raio_navigation2/licenses/source/costmap_observations)
+target_sources(raio_nav2 PRIVATE "${costmap}/src/costmap_math.cpp")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  target_link_options(raio_nav2 PRIVATE "LINKER:--no-undefined")
+endif()
+install(FILES "${costmap}/src/costmap_math.cpp" DESTINATION raio_navigation2/licenses/source/costmap_observations)
+install(FILES "${costmap}/plugins/static_layer.cpp" DESTINATION raio_navigation2/licenses/source/costmap_observations)

@@ -93,6 +93,25 @@ We also validated the upstream Nav2 1.3.14 costmap inflation layer and open-loop
 
 These two checks test static map inflation and velocity smoothing in isolation; in the full ROS 2 Nav2 stack, LiDAR updates dynamic costmap obstacles, MPPI picks wheel commands, and the behavior tree drives recovery.
 
+## Stock Nav2 costmaps in Raio
+
+The global costmap uses Nav2's static, obstacle, and inflation layers. The
+rolling local costmap uses Nav2's voxel and inflation layers. Both use
+the upstream layered costmap composer.
+
+| Raio component | Stock Nav2 comparison |
+| --- | --- |
+| Global costmap | 14,400 cells matched across four updates |
+| Rolling local costmap | 14,400 cells and 14,400 voxel columns matched across four updates |
+
+The fixtures pass timestamp-aligned point clouds, sensor origins, and robot
+poses into the Raio nodes. They cover obstacle marking, ray clearing, and a
+rolling window shift while the previous scan remains buffered.
+
+![Raio-generated graph for the composed global costmap comparison.](./assets/turtlebot3-nav2-global-costmap.svg)
+
+![Raio-generated graph for the composed local costmap comparison.](./assets/turtlebot3-nav2-local-costmap.svg)
+
 ## Run the example
 
 See the [TurtleBot3 example README](https://github.com/raio-robotics/raio/tree/main/examples/turtlebot3) for provisioning and run commands.
