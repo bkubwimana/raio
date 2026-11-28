@@ -1,6 +1,7 @@
 """Run the TurtleBot3 navigation stack in Raio over Gazebo Transport."""
 
 import argparse
+from collections import deque
 import json
 from math import atan2, dist, isfinite
 from pathlib import Path
@@ -16,7 +17,7 @@ STOP_DISTANCE = 0.26
 SENSOR_TIMEOUT = 0.75
 
 
-def make_nodes(route, map_file, output):
+def make_nodes(route, map_file, output, use_nav2=False):
     class GazeboTransport(raio.Node):
         sensors = raio.OutputPort[tuple]()
         velocity = raio.InputPort[tuple]()
@@ -31,15 +32,15 @@ def make_nodes(route, map_file, output):
             bus = Node()
             motor = bus.advertise("/cmd_vel", Twist)
             lock = Lock()
-            odom = scan = None
+            odometry = deque(maxlen=45)
+            scan = None
 
             def receive_odom(message):
-                nonlocal odom
                 p, q = message.pose.position, message.pose.orientation
                 stamp = message.header.stamp
                 yaw = atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
                 with lock:
-                    odom = (p.x, p.y, yaw), stamp.sec + stamp.nsec * 1e-9, monotonic()
+                    odometry.append(((p.x, p.y, yaw), stamp.sec + stamp.nsec * 1e-9, monotonic()))
 
             def receive_scan(message):
                 nonlocal scan
@@ -48,8 +49,16 @@ def make_nodes(route, map_file, output):
                     if isfinite(radius) and radius > 0
                     and abs(angle(message.angle_min + i * message.angle_step)) <= 0.45
                 )
+                measurement = None
+                if use_nav2:
+                    stamp = message.header.stamp
+                    measurement = (
+                        stamp.sec + stamp.nsec * 1e-9,
+                        (tuple(message.ranges), message.angle_min, message.angle_step,
+                         message.range_min, message.range_max),
+                    )
                 with lock:
-                    scan = min(ranges, default=float("inf")), monotonic()
+                    scan = min(ranges, default=float("inf")), monotonic(), measurement
 
             if not bus.subscribe(Odometry, "/odom", receive_odom):
                 raise RuntimeError("Could not subscribe to Gazebo odometry")
@@ -60,15 +69,21 @@ def make_nodes(route, map_file, output):
                 while True:
                     await raio.wait(TICK)
                     with lock:
-                        wheel_odom, laser = odom, scan
+                        wheel_odom = odometry[-1] if odometry else None
+                        laser = scan
+                        if use_nav2 and laser is not None and odometry:
+                            scan_stamp, reading = laser[2]
+                            scan_odom = min(odometry, key=lambda row: abs(row[1] - scan_stamp))[0]
+                            observation = (scan_stamp, scan_odom, reading)
                     if wheel_odom is None or laser is None:
                         if monotonic() > deadline:
                             raise RuntimeError("Gazebo did not publish both /odom and /scan")
                         continue
                     pose, stamp, received = wheel_odom
-                    clearance, scanned = laser
+                    clearance, scanned, _ = laser
                     fresh = monotonic() - min(received, scanned) < SENSOR_TIMEOUT
-                    self.sensors.set((pose, stamp, clearance, fresh))
+                    packet = (pose, stamp, clearance, fresh)
+                    self.sensors.set((*packet, observation) if use_nav2 else packet)
                     linear, angular, finished = await self.velocity
                     message = Twist()
                     message.linear.x = linear
@@ -98,7 +113,7 @@ def make_nodes(route, map_file, output):
 
         @raio.task
         async def navigate(self):
-            controller = Controller(Grid(map_file), route["goals"])
+            controller = Controller(Grid(map_file, navfn=use_nav2), route["goals"])
             trajectory, goals = [], []
             wall_start = sim_start = None
             async for pose, stamp, clearance, fresh in self.localization:
@@ -119,7 +134,7 @@ def make_nodes(route, map_file, output):
                 self.requested_velocity.set((linear, angular, clearance, fresh, finished))
                 if finished:
                     result = {
-                        "mode": "native",
+                        "mode": "raio-nav2" if use_nav2 else "native",
                         "goals": goals,
                         "trajectory": trajectory,
                         "path_length_m": sum(dist(a[1:3], b[1:3]) for a, b in zip(trajectory, trajectory[1:])),
@@ -149,7 +164,14 @@ def make_nodes(route, map_file, output):
                     break
 
     transport = GazeboTransport()
-    localization = OdometryLocalization()
+    if use_nav2:
+        from raio_navigation2 import amcl_node
+
+        grid = Grid(map_file)
+        map_spec = (grid.occupancy, grid.width, grid.height, grid.resolution, grid.origin)
+        localization = amcl_node(map_spec, route["initial"], (-0.064, 0.0, 0.0))
+    else:
+        localization = OdometryLocalization()
     navigation = RouteNavigation()
     safety = ObstacleGuard()
     raio.connect(transport.sensors, localization.sensors, physical=True)
@@ -165,8 +187,9 @@ def main():
     parser.add_argument("map", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--diagram", type=Path)
+    parser.add_argument("--nav2", action="store_true")
     args = parser.parse_args()
-    nodes = make_nodes(json.loads(args.route.read_text()), args.map, args.output)
+    nodes = make_nodes(json.loads(args.route.read_text()), args.map, args.output, args.nav2)
     if args.diagram:
         raio.diagram(args.diagram, *nodes)
         return

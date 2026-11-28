@@ -74,6 +74,20 @@ It resumed and reached both goals after the box was removed.
 
 ![One recorded trajectory per stack on the same map. Both traces end inside their goal tolerance circles.](./assets/turtlebot3-routes.png)
 
+## Upstream Nav2 algorithms in Raio
+
+The optional Raio Navigation2 package runs upstream AMCL localization and
+NavFn planning in the native Raio graph. AMCL corrects the pose by matching
+the LiDAR scan to the map. NavFn plans on the example's inflated grid.
+The Raio path follower and obstacle guard handle wheel commands.
+
+![Raio graph with Gazebo input, an upstream AMCL localization node, NavFn planning inside the navigation node, and the obstacle guard.](./assets/turtlebot3-nav2-raio-nodes.svg)
+
+The robot reached both goals in each of three headless runs. Median
+simulated route time was 16.70 s and median elapsed time was 16.72 s.
+The ROS 2 reference also runs MPPI control and Nav2's costmap and behavior
+servers, so the times measure different navigation implementations.
+
 ## Run the example
 
 [TurtleBot3 setup and run instructions](https://github.com/raio-robotics/raio/tree/main/examples/turtlebot3)

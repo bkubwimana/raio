@@ -23,7 +23,7 @@ def map_pose(odom, origin, start):
 
 
 class Grid:
-    def __init__(self, map_file, clearance=0.20):
+    def __init__(self, map_file, clearance=0.20, navfn=False):
         config = yaml.safe_load(map_file.read_text())
         self.resolution = config["resolution"]
         self.origin = config["origin"][:2]
@@ -44,12 +44,21 @@ class Grid:
         radius = int(np.ceil(clearance / self.resolution))
         padded = np.pad(free, radius, constant_values=False)
         self.free = free.copy()
+        self.occupancy = np.where(
+            free, -1, np.where(occupancy > config["occupied_thresh"], 1, 0)
+        ).astype(np.int8).tobytes()
         for dy in range(-radius, radius + 1):
             for dx in range(-radius, radius + 1):
                 if hypot(dx, dy) * self.resolution <= clearance:
                     y, x = dy + radius, dx + radius
                     self.free &= padded[y:y + height, x:x + width]
         self.width, self.height = width, height
+        self._navfn = None
+        if navfn:
+            from raio_navigation2 import NavFn
+
+            costs = np.where(self.free, 0, 254).astype(np.uint8).tobytes()
+            self._navfn = NavFn(costs, width, height)
 
     def cell(self, xy):
         return tuple(int(np.floor((p - q) / self.resolution)) for p, q in zip(xy, self.origin))
@@ -64,6 +73,8 @@ class Grid:
         source, target = self.cell(start), self.cell(goal)
         if not self.clear(*source) or not self.clear(*target):
             raise ValueError(f"Start or goal is inside the inflated map: {start}, {goal}")
+        if self._navfn is not None:
+            return [self.position(cell) for cell in self._navfn.plan(source, target)] + [goal]
         queue = [(dist(source, target), 0.0, source)]
         costs, parents = {source: 0.0}, {}
         while queue:

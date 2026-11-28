@@ -22,3 +22,15 @@ Omit the GUI flag on a headless host. Both runs load [route.json](route.json)
 and write goal results and a trajectory to the output directory's
 mission.json. Gazebo exits when the route finishes. See [native.py](native.py)
 for the Raio graph and [navigation.py](navigation.py) for A* and path following.
+
+## Run with upstream AMCL and NavFn
+
+The [Raio Navigation2 package](raio-navigation2/README.md) builds the
+upstream localization and planning cores with CMake. Install it in
+the virtual environment created by the example's provisioning script.
+
+    examples/turtlebot3/.venv/bin/python -m pip install examples/turtlebot3/raio-navigation2
+    bash examples/turtlebot3/run.sh raio-nav2 /tmp/turtlebot3-raio-nav2 --gui
+
+This mode uses AMCL for scan-to-map localization and NavFn for global
+planning. It uses the example's Raio path follower and LiDAR obstacle guard.

@@ -1,18 +1,19 @@
 #!/bin/bash
 set -eo pipefail
 
-if [[ $# -lt 2 || $# -gt 3 || ( "$1" != ros && "$1" != raio ) ||
+if [[ $# -lt 2 || $# -gt 3 || ( "$1" != ros && "$1" != raio && "$1" != raio-nav2 ) ||
       ( $# == 3 && "$3" != --gui ) ]]; then
-    echo "Usage: $0 {ros|raio} OUTPUT_DIRECTORY [--gui]" >&2
+    echo "Usage: $0 {ros|raio|raio-nav2} OUTPUT_DIRECTORY [--gui]" >&2
     exit 2
 fi
 
 root=$(cd -- "$(dirname -- "$0")" && pwd)
 mode=$1
 shift
-if [[ "$mode" == raio ]]; then
-    exec bash "$root/run-native.sh" "$@"
-fi
+case "$mode" in
+    raio) exec bash "$root/run-native.sh" "$@" ;;
+    raio-nav2) RAIO_USE_NAV2=1 exec bash "$root/run-native.sh" "$@" ;;
+esac
 out=$(realpath -m -- "$1")
 headless=True
 if [[ ${2:-} == --gui ]]; then

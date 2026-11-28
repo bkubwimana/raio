@@ -63,7 +63,11 @@ gz service -s /world/default/create --reqtype gz.msgs.EntityFactory \
     > "$out/launch.log" 2>&1
 grep -q 'data: true' "$out/launch.log"
 echo "Entity creation successful" >> "$out/launch.log"
-timeout --kill-after=5 120 python3 -u "$root/native.py" "$root/route.json" "$map" "$out/mission.json" \
+navigation_args=()
+if [[ ${RAIO_USE_NAV2:-0} == 1 ]]; then
+    navigation_args+=(--nav2)
+fi
+timeout --kill-after=5 120 python3 -u "$root/native.py" "$root/route.json" "$map" "$out/mission.json" "${navigation_args[@]}" \
     > "$out/mission.log" 2>&1
 test -s "$out/mission.json"
 echo "TurtleBot3 completed both goals. Results are in $out/mission.json"
