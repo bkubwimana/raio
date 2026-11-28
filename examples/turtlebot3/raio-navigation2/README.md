@@ -10,7 +10,7 @@ To build a local wheel on Linux (requires CMake 3.24+ and C/C++ compilers):
 python3 -m pip wheel --no-deps .
 ```
 
-The resulting wheel bundles the upstream notices, relevant source files, and the LGPL 2.1 license for AMCL components. Gazebo transport, map loading, path following, and obstacle stopping live in the parent [TurtleBot3 example](../README.md); MPPI control, dynamic costmap layers, and Nav2's navigation servers remain outside this package.
+The resulting wheel bundles the upstream notices, relevant source files, and the LGPL 2.1 license for AMCL components. The [live TurtleBot3 example](../README.md) uses AMCL and NavFn with its own path follower and obstacle stop. The costmap and MPPI replays below run separately from that example.
 
 ## Component validation
 
@@ -30,3 +30,16 @@ already transformed point cloud, sensor origin, and robot pose.
 four point-cloud and robot-pose fixtures. [The Raio replay](observation_replay.py)
 checks the origins, cost values, and voxel columns against those captures.
 The replay's diagram flag renders the same nodes that execute the fixture.
+
+
+## MPPI optimizer replay
+
+The Raio MPPI node runs the stock Nav2 optimizer and the eight critics enabled
+in the TurtleBot3 configuration. The replay uses byte costmaps captured from
+stock Nav2 and supplies the same pose, measured velocity, prepared plan and
+goal to each implementation. Use `--compose-local-costmap` to rebuild the
+rolling costmaps from the recorded transformed point clouds. The live controller
+server still needs to supply the stamped transforms and run Nav2's path handler
+before calling the optimizer.
+
+[Replay and graph generator](mppi_replay.py) · [Stock reference driver](validation/mppi/reference.cpp)

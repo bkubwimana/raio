@@ -5,7 +5,7 @@ build-backend = "scikit_build_core.build"
 [project]
 name = "raio-navigation2"
 version = "0.1.2"
-description = "Native bindings for Navigation2 AMCL and NavFn on Raio"
+description = "Native bindings for Navigation2 algorithms on Raio"
 requires-python = ">=3.10"
 dependencies = ["raio-py>=0.2.0"]
 readme = "README.md"

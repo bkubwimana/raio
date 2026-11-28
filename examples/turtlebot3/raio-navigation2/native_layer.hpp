@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 #include "nav2_costmap_2d/costmap_2d.hpp"
@@ -31,6 +32,13 @@ protected:
 private:
   std::string name_;
 };
+
+struct InflationInfo
+{
+  double radius;
+  unsigned char circumscribed_cost;
+};
+std::optional<InflationInfo> getInflationInfo(LayeredCostmap & map, const std::string & name);
 
 std::shared_ptr<Layer> makeInflation(
   LayeredCostmap & map, double radius, double scaling, double inscribed,

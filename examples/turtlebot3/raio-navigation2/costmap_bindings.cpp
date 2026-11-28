@@ -26,6 +26,9 @@ public:
     cost_scaling_factor_(scaling), inflate_unknown_(inflate_unknown),
     inflate_around_unknown_(inflate_around_unknown) {}
 
+  double getInflationRadius() const {return inflation_radius_;}
+  unsigned char costAtDistance(double cells) const {return computeCost(cells);}
+
   void updateCosts(Costmap2D &, int, int, int, int) override;
   void matchSize() override;
   void onFootprintChanged() override;
@@ -72,6 +75,17 @@ std::shared_ptr<Layer> makeInflation(
 {
   return std::make_shared<InflationLayer>(
     map, radius, scaling, inscribed, inflate_unknown, inflate_around_unknown);
+}
+std::optional<InflationInfo> getInflationInfo(LayeredCostmap & map, const std::string & name)
+{
+  for (const auto & plugin : *map.getPlugins()) {
+    const auto layer = std::dynamic_pointer_cast<InflationLayer>(plugin);
+    if (layer && (name.empty() || plugin->getName() == name)) {
+      const double cells = map.getCircumscribedRadius() / map.getCostmap()->getResolution();
+      return InflationInfo{layer->getInflationRadius(), layer->costAtDistance(cells)};
+    }
+  }
+  return std::nullopt;
 }
 }  // namespace nav2_costmap_2d
 

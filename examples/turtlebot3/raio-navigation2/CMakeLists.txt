@@ -94,3 +94,62 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 install(FILES "${costmap}/src/costmap_math.cpp" DESTINATION raio_navigation2/licenses/source/costmap_observations)
 install(FILES "${costmap}/plugins/static_layer.cpp" DESTINATION raio_navigation2/licenses/source/costmap_observations)
+
+set(mppi "${navigation2_SOURCE_DIR}/nav2_mppi_controller")
+set(mppi_generated "${CMAKE_CURRENT_BINARY_DIR}/mppi")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS prepare_mppi.py)
+execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/prepare_mppi.py"
+  "${navigation2_SOURCE_DIR}" "${mppi_generated}" COMMAND_ERROR_IS_FATAL ANY)
+find_package(Threads REQUIRED)
+FetchContent_Declare(xtensor_headers
+  URL https://codeload.github.com/xtensor-stack/xtensor/tar.gz/refs/tags/0.25.0
+  URL_HASH SHA256=32d5d9fd23998c57e746c375a544edf544b74f0a18ad6bc3c38cbba968d5e6c7
+  SOURCE_SUBDIR headers-only DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+FetchContent_Declare(xtl_headers
+  URL https://codeload.github.com/xtensor-stack/xtl/tar.gz/refs/tags/0.7.5
+  URL_HASH SHA256=3286fef5fee5d58f82f7b91375cd449c819848584bae9367893501114d923cbe
+  SOURCE_SUBDIR headers-only DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+FetchContent_Declare(xsimd_headers
+  URL https://codeload.github.com/xtensor-stack/xsimd/tar.gz/refs/tags/12.1.1
+  URL_HASH SHA256=73f94a051278ef3da4533b691d31244d12074d5d71107473a9fd8d7be15f0110
+  SOURCE_SUBDIR headers-only DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+FetchContent_MakeAvailable(xtensor_headers xtl_headers xsimd_headers)
+set(mppi_sources mppi_bindings.cpp)
+foreach(source optimizer noise_generator critic_manager footprint_collision_checker
+    critics/constraint_critic critics/cost_critic critics/goal_critic critics/goal_angle_critic
+    critics/path_align_critic critics/path_follow_critic critics/path_angle_critic
+    critics/prefer_forward_critic)
+  list(APPEND mppi_sources "${mppi_generated}/${source}.cpp")
+endforeach()
+add_library(raio_mppi SHARED ${mppi_sources})
+target_link_libraries(raio_mppi PRIVATE raio_nav2 Threads::Threads)
+target_compile_features(raio_mppi PRIVATE cxx_std_17)
+target_compile_definitions(raio_mppi PRIVATE XTENSOR_ENABLE_XSIMD XTENSOR_USE_XSIMD)
+target_include_directories(raio_mppi PRIVATE "${mppi_generated}" "${port_headers}"
+  "${CMAKE_CURRENT_SOURCE_DIR}" "${costmap}/include" "${navigation2_SOURCE_DIR}/nav2_util/include")
+target_include_directories(raio_mppi SYSTEM PRIVATE
+  "${xtensor_headers_SOURCE_DIR}/include" "${xtl_headers_SOURCE_DIR}/include"
+  "${xsimd_headers_SOURCE_DIR}/include")
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+  target_compile_options(raio_mppi PRIVATE -O3 -finline-limit=10000000 -ffp-contract=fast
+    -ffast-math -mtune=generic -fconcepts)
+endif()
+option(RAIO_MPPI_AVX2 "Build MPPI with the stock x86 SIMD flags" OFF)
+if(RAIO_MPPI_AVX2)
+  target_compile_options(raio_mppi PRIVATE -mno-avx512f -msse4.2 -mavx2 -mfma)
+endif()
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  target_link_options(raio_mppi PRIVATE "LINKER:--no-undefined")
+endif()
+set_target_properties(raio_mppi PROPERTIES INSTALL_RPATH "$ORIGIN")
+install(TARGETS raio_mppi LIBRARY DESTINATION raio_navigation2)
+foreach(dependency xtensor xtl xsimd)
+  install(FILES "${${dependency}_headers_SOURCE_DIR}/LICENSE"
+    DESTINATION raio_navigation2/licenses RENAME "${dependency}.LICENSE")
+endforeach()
+install(DIRECTORY "${mppi}/include/" "${mppi}/src/"
+  DESTINATION raio_navigation2/licenses/source/mppi)
+install(FILES "${costmap}/src/footprint_collision_checker.cpp"
+  "${costmap}/include/nav2_costmap_2d/footprint_collision_checker.hpp"
+  "${navigation2_SOURCE_DIR}/nav2_util/include/nav2_util/line_iterator.hpp"
+  DESTINATION raio_navigation2/licenses/source/mppi)
