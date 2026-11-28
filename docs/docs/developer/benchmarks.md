@@ -23,3 +23,26 @@ Results are saved to `benchmark/results/`.
 ## Results
 
 Results are not published here yet.
+
+## Nvblox 3D mapping
+
+On a Jetson AGX Orin, ROS 2 and Raio called the same Isaac ROS 5.1 Nvblox
+mapper. The worker loaded 60 recorded RGB-D frames and camera poses locally.
+The client sent a frame index and timed the round trip until the worker
+finished integrating that frame on the GPU.
+
+Each series used four alternating runs per runtime. Values are medians of
+the run medians in milliseconds.
+
+| Series  | Runtime | Round trip (ms) | Outside the mapper (ms) |
+| ------- | ------- | --------------: | ----------------------: |
+| Initial | ROS 2   |           65.75 |                    1.54 |
+| Initial | Raio    |           64.13 |                    0.50 |
+| Repeat  | ROS 2   |           64.70 |                    1.64 |
+| Repeat  | Raio    |           63.67 |                    0.54 |
+
+Raio saved about 1 ms in the request and reply path in both series.
+Time inside the shared mapper varied across runs. Every run produced
+a mesh with 33,289 vertices and 47,304 triangles.
+
+[Reproduce the benchmark](https://github.com/raio-robotics/raio/blob/main/benchmark/isaac_nvblox/README.md) · [Detailed measurements](https://github.com/raio-robotics/raio/blob/main/benchmark/results/isaac_nvblox/README.md)

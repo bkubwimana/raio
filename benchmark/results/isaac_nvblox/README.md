@@ -39,5 +39,5 @@ precision of the exported mesh. All runs produced 33,289 vertices
 and 47,304 triangles, with over 99.5% of triangles matching the direct
 reference within their series. The direct repeats showed similar variation.
 
-See the per-run summaries for the [initial](orin-51-initial.json) and
-[repeat](orin-51-repeat.json) series.
+See the per-run summaries for the [initial](jetson-agx-orin-initial.json) and
+[repeat](jetson-agx-orin-repeat.json) series.
