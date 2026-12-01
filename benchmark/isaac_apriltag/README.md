@@ -1,6 +1,6 @@
 # AprilTag benchmark
 
-Replay the same ten 1280 × 720 frames and camera calibration through the native Raio and Isaac ROS AprilTag pipelines. Both use NVIDIA's cuAprilTags detector. The paired benchmark measures detection latency and counts delivery on both the detection and pose outputs. [Jetson Orin and NVIDIA OVX A40 results, stock reports, and measurement method](../results/isaac_apriltag/README.md)
+Replay the same ten 1280 × 720 frames and camera calibration through the native Raio and Isaac ROS AprilTag pipelines. Both use NVIDIA's cuAprilTags detector. The paired benchmark measures detection latency and counts delivery on both the detection and pose outputs. [Jetson Orin and NVIDIA OVX A40 results, NVIDIA benchmark reports, and measurement method](../results/isaac_apriltag/README.md)
 
 ## Reproduction
 
@@ -40,19 +40,19 @@ bash matched.sh 193
 python3 analysis/report.py 193
 ```
 
-`summary.json` contains the validated counts and timings. The trial also keeps the reference frames and raw timestamps. Each launch measures three five-second playbacks per pipeline. Repeat in a fresh trial directory to match the six playbacks in the results table. `matched.sh` protects existing outputs for the same rate. Different rates can share a trial directory. Replace `193` in both commands to test 30, 120, 180, 191, or 240 fps.
+`summary.json` contains the validated counts and timings. The trial also keeps the reference frames and raw timestamps. Each launch measures three five-second playbacks per pipeline. Repeat in a fresh trial directory to match the six playbacks in the results table. `matched.sh` protects existing outputs for the same rate. Different rates can share a trial directory. Replace `193` in both commands to test 30, 120, 180, or 240 fps. The 193 fps default is the peak input rate in NVIDIA's [Jetson AGX Orin release report](https://github.com/NVIDIA-ISAAC-ROS/isaac_ros_benchmark/blob/release-5.1/results/isaac_ros_apriltag_node-agx_orin.json).
 
 ### Run NVIDIA's unmodified benchmark
 
-In a fresh shell in the same Lyrical container, run the installed benchmark directly for the 191 fps comparison. Omit the frequency overrides for NVIDIA's default throughput search, or set both to 240 for the other fixed-rate control.
+In a fresh shell in the same Lyrical container, run the installed benchmark directly for the 193 fps comparison. Omit the frequency overrides for NVIDIA's default throughput search, or set both to 240 for the other fixed-rate control.
 
 ```sh
 source /opt/ros/lyrical/setup.bash
 export ISAAC_ROS_WS=/trial ROS2_BENCHMARK_OVERRIDE_ASSETS_ROOT=/trial/assets
 export LD_LIBRARY_PATH="/usr/local/cuda/lib64:/opt/nvidia/vpi4/lib/$(gcc -print-multiarch):${LD_LIBRARY_PATH:-}"
 export ROS2_BENCHMARK_OVERRIDE_LOG_FOLDER=$(mktemp -d /trial/apriltag-control.XXXXXX)
-export ROS2_BENCHMARK_OVERRIDE_PUBLISHER_LOWER_FREQUENCY=191
-export ROS2_BENCHMARK_OVERRIDE_PUBLISHER_UPPER_FREQUENCY=191
+export ROS2_BENCHMARK_OVERRIDE_PUBLISHER_LOWER_FREQUENCY=193
+export ROS2_BENCHMARK_OVERRIDE_PUBLISHER_UPPER_FREQUENCY=193
 launch_test /opt/ros/lyrical/share/isaac_ros_apriltag_benchmark/scripts/isaac_ros_apriltag_node.py
 ```
 

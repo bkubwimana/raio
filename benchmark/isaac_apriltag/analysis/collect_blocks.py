@@ -11,17 +11,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--launch", nargs=2, action="append", required=True,
                         metavar=("LABEL", "DIRECTORY"))
+    parser.add_argument("--rates", type=int, nargs="+", help="keep only these target rates")
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
     rows = []
     seen = set()
     for label, directory in args.launch:
         folder = Path(directory)
-        clocks = sorted(folder.glob("stock-[0-9]*/intervals.jsonl"))
+        clocks = sorted(c for prefix in ("ros", "stock")  # stock-*: earlier runs
+                        for c in folder.glob(f"{prefix}-[0-9]*/intervals.jsonl"))
         if not clocks:
-            parser.error(f"no stock timing blocks in {folder}")
+            parser.error(f"no Isaac ROS timing blocks in {folder}")
         for clock in clocks:
-            rate = int(clock.parent.name.removeprefix("stock-"))
+            rate = int(clock.parent.name.split("-", 1)[1])
+            if args.rates and rate not in args.rates:
+                continue
             if (label, rate) in seen:
                 parser.error(f"duplicate launch {label} at {rate} fps")
             seen.add((label, rate))

@@ -1,4 +1,4 @@
-"""Auxiliary observer of the stock graph. Exclude this run from latency statistics."""
+"""Auxiliary observer of the Isaac ROS graph. Exclude this run from latency statistics."""
 
 import hashlib
 import json

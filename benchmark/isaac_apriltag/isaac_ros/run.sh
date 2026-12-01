@@ -19,7 +19,7 @@ script=$(find "/opt/ros/$distro" -path '*/isaac_ros_apriltag_benchmark/scripts/i
 test -n "$script"
 sha256sum "$script"
 export PYTHONPATH="$script_dir:${PYTHONPATH:-}"
-instrumented="$ROS2_BENCHMARK_OVERRIDE_LOG_FOLDER/stock_with_trace.py"
+instrumented="$ROS2_BENCHMARK_OVERRIDE_LOG_FOLDER/benchmark_with_trace.py"
 cp "$script" "$instrumented"
 cat >> "$instrumented" <<'PYTHON'
 

@@ -6,6 +6,7 @@ from collections import defaultdict
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+from matplotlib.patches import Rectangle
 from matplotlib.ticker import PercentFormatter
 
 
@@ -13,6 +14,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("blocks", type=Path)
     parser.add_argument("figure", type=Path)
+    parser.add_argument("--highlight", nargs=2, metavar=("RATE", "LABEL"),
+                        help="outline one input rate and label it")
     args = parser.parse_args()
     counts = defaultdict(list)
     with args.blocks.open() as stream:
@@ -38,6 +41,12 @@ def main():
             axis.bar_label(bars, labels=[f"{100*x:.1f}%" for x in fractions], fontsize=8)
         axis.set(title=title, xlabel="Requested input (frames/s)", ylim=(0, 1.14))
         axis.set_xticks(range(len(rates)), rates)
+        if args.highlight and int(args.highlight[0]) in rates:
+            i = rates.index(int(args.highlight[0]))
+            axis.add_patch(Rectangle((i - 0.45, 0), 0.9, 1.08, fill=False, linestyle="--",
+                                     linewidth=1.2, edgecolor="#555555", clip_on=False))
+            axis.text(i, 1.09, args.highlight[1], ha="center", va="bottom", fontsize=8,
+                      color="#333333")
         axis.yaxis.set_major_formatter(PercentFormatter(1))
         axis.spines[["top", "right"]].set_visible(False)
     axes[0].set_ylabel("Outputs received / input frames")

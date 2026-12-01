@@ -1,4 +1,4 @@
-"""Controller instrumentation. Collection happens after the stock monitor stops."""
+"""Controller instrumentation. Collection happens after the Isaac ROS benchmark monitor stops."""
 
 import json
 import os

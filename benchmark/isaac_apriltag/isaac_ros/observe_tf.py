@@ -1,4 +1,4 @@
-"""Record the stock detector's /tf messages from a separate ROS process."""
+"""Record the Isaac ROS detector's /tf messages from a separate ROS process."""
 
 import json
 import sys

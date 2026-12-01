@@ -1,4 +1,4 @@
-"""Read stock post-run clock samples and the ten-frame, per-launch correctness fixture."""
+"""Read Isaac ROS post-run clock samples and the ten-frame, per-launch correctness fixture."""
 
 import csv
 import json
@@ -10,8 +10,13 @@ from statistics import median
 from compare import timing, validate, validate_transforms
 
 
+def ros_dir(root, rate):
+    path = root / f"ros-{rate}"
+    return path if path.exists() else root / f"stock-{rate}"  # Earlier runs.
+
+
 def read_probe(root, rate):
-    path = root / f"stock-{rate}/publications.csv"
+    path = ros_dir(root, rate) / "publications.csv"
     if not path.exists():
         path = root / f"clock-{rate}.csv"  # Earlier externally instrumented runs.
     if not path.exists():
@@ -36,7 +41,7 @@ def analyze_rate(root, rate):
     expected = rate * 5
     records = [
         json.loads(l)
-        for l in (root / f"stock-{rate}/intervals.jsonl").read_text().splitlines()
+        for l in (ros_dir(root, rate) / "intervals.jsonl").read_text().splitlines()
     ]
     assert len(records) in (4, 5), len(records)
     # Both controllers record the fixture. Only Jazzy exports a warm-up interval.
@@ -47,7 +52,7 @@ def analyze_rate(root, rate):
         assert len(records[0][0]) == 30
         records = records[-3:]
     spans, exits = read_probe(root, rate)
-    stock = []
+    ros = []
     for starts, ends in records:
         assert len(starts) == expected and 0 < len(ends) <= len(starts)
         a = [t for _, t in starts]
@@ -70,7 +75,7 @@ def analyze_rate(root, rate):
                 result["publication_entry_p95_ms"] = timing(
                     [spans[i][0] for i in indices], b
                 )["p95_ms"]
-        stock.append(result)
+        ros.append(result)
     directory = root / f"raio-{rate}"
     correctness = validate(directory, manifest)
     starts = json.loads((directory / "sent.json").read_text())
@@ -79,7 +84,7 @@ def analyze_rate(root, rate):
     if spans:
         before = json.loads((directory / "before-publish.json").read_text())
         assert len(before) == len(starts) and all(a <= b for a, b in zip(before, starts))
-    native = []
+    raio = []
     for i in range(1, 4):
         a = starts[i * expected : (i + 1) * expected]
         b = [r[2] for r in outputs[i * expected : (i + 1) * expected]]
@@ -98,9 +103,9 @@ def analyze_rate(root, rate):
             )
         else:
             result["received_hz"] = 0.0
-        native.append(result)
+        raio.append(result)
     summary = {}
-    for name, trials in (("ros", stock), ("raio", native)):
+    for name, trials in (("ros", ros), ("raio", raio)):
         vals = {k: median(r[k] for r in trials) for k in ("received_hz", "sent_hz")}
         vals["p95_ms"] = (
             median(r["p95_ms"] for r in trials)
@@ -120,7 +125,7 @@ def analyze_rate(root, rate):
         summary[name] = vals
     result = {
         "summary": summary,
-        "trials": {"ros": stock, "raio": native},
+        "trials": {"ros": ros, "raio": raio},
         "tags_verified": correctness["tags"],
         "max_errors": correctness["max_errors"],
         "reference_ids": sorted({t["id"] for r in manifest for t in r["tags"]}),
@@ -128,7 +133,7 @@ def analyze_rate(root, rate):
 
     if "frame_id" in manifest[0]:  # Earlier detection-only runs have no transform logs.
         result["transforms"] = validate_transforms(
-            root / f"stock-{rate}", directory, manifest, records, starts, expected
+            ros_dir(root, rate), directory, manifest, records, starts, expected
         )
     return result
 

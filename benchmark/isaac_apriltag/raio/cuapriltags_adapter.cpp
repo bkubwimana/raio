@@ -102,7 +102,7 @@ int detect(Detector* d, unsigned index, Tag* out, uint32_t* count) {
       result.corners[2 * j] = corners[j].x;
       result.corners[2 * j + 1] = corners[j].y;
     }
-    // Match the stock node's intersection of the two diagonals and its pose convention.
+    // Match the Isaac ROS node's intersection of the two diagonals and its pose convention.
     float slope1 = (corners[2].y - corners[0].y) / (corners[2].x - corners[0].x);
     float slope2 = (corners[3].y - corners[1].y) / (corners[3].x - corners[1].x);
     float intercept1 = corners[0].y - slope1 * corners[0].x;
