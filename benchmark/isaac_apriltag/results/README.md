@@ -1,6 +1,6 @@
 # AprilTag benchmark results
 
-See [the reproduction and file guide](../../isaac_apriltag/README.md) to run these trials locally.
+See [the reproduction and file guide](../README.md) to run these trials locally.
 
 ## Jetson AGX Orin 64 GB, Isaac ROS 5.1
 
@@ -35,8 +35,8 @@ Data: [Jetson Orin per-block CSV](orin-51-blocks.csv) · [Discovered ROS endpoin
 The 180/240 fps pair ran in reverse order on its second launch, as did the 193 fps run and an unreported 191 fps run launched with it. To regenerate the Jetson Orin CSV and chart from two launch directories (with NumPy and Matplotlib), run from `benchmark/isaac_apriltag/`:
 
 ```sh
-python3 analysis/collect_blocks.py --rates 30 120 180 193 240 --launch first /trial/first --launch second /trial/second ../results/isaac_apriltag/orin-51-blocks.csv
-python3 analysis/plot_delivery.py --highlight 193 "NVIDIA reported peak" ../results/isaac_apriltag/orin-51-blocks.csv ../results/isaac_apriltag/orin-51-delivery.png
+python3 analysis/collect_blocks.py --rates 30 120 180 193 240 --launch first /trial/first --launch second /trial/second results/orin-51-blocks.csv
+python3 analysis/plot_delivery.py --highlight 193 "NVIDIA reported peak" results/orin-51-blocks.csv results/orin-51-delivery.png
 ```
 
 ## NVIDIA OVX A40 system replay results

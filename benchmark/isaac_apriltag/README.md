@@ -1,6 +1,6 @@
 # AprilTag benchmark
 
-Replay the same ten 1280 × 720 frames and camera calibration through the native Raio and Isaac ROS AprilTag pipelines. Both use NVIDIA's cuAprilTags detector. The paired benchmark measures detection latency and counts delivery on both the detection and pose outputs. [Jetson Orin and NVIDIA OVX A40 results, NVIDIA benchmark reports, and measurement method](../results/isaac_apriltag/README.md)
+Replay the same ten 1280 × 720 frames and camera calibration through the native Raio and Isaac ROS AprilTag pipelines. Both use NVIDIA's cuAprilTags detector. The paired benchmark measures detection latency and counts delivery on both the detection and pose outputs. [Jetson Orin and NVIDIA OVX A40 results, NVIDIA benchmark reports, and measurement method](results/README.md)
 
 ## Reproduction
 
@@ -79,4 +79,4 @@ Inside that container, run `bash isaac_ros/provision.sh`, install `libeigen3-dev
 | [`isaac_ros/`](isaac_ros/) | Launches and instruments NVIDIA's benchmark, captures reference frames, calibration, and per-frame detections, and listens for tag poses. |
 | [`analysis/`](analysis/) | Validates detections and poses, reports latency, combines trial data, and draws the delivery chart. |
 
-The [results directory](../results/isaac_apriltag/README.md) contains the saved measurements, timing and validation details, and the Isaac ROS graph snapshot.
+The [results directory](results/README.md) contains the saved measurements, timing and validation details, and the Isaac ROS graph snapshot.
