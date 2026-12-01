@@ -1,0 +1,24 @@
+# raio-ros2 (prototype)
+
+ROS 2 topics as inputs of raio nodes. A `RosInput` subscribes with ROS 2's C client library (`rcl`) on a thread inside the node's process and sends each message to the node's `Action` as a physical event. Messages are serialized ROS bytes (CDR), and the type support is loaded by name, so any installed message type works without generated code.
+
+This is P0 of the bridge design (inbound, Rust). It is not part of the raio workspace, because it builds only where ROS 2 is installed.
+
+```rust
+let input = RosInput::start("/camera", "sensor_msgs/msg/Image", Qos::default(), self.images.handle())?;
+while let Some((message, _)) = self.images.wait().await {
+    // message.bytes is the CDR message; message.taken_ns is when ROS handed it over.
+}
+```
+
+## Build
+
+With a ROS 2 environment sourced (`source /opt/ros/jazzy/setup.bash`) and a C compiler:
+
+```bash
+cargo build --release --example ros_trace
+```
+
+Without ROS on the host, build the image in `Dockerfile.build` once, then run `./build-in-container.sh build --release`. The script mounts the host's Rust toolchain.
+
+`examples/ros_trace.rs` is the consumer measured in `benchmark/results/ros2-p0-20261201`.
