@@ -3,12 +3,16 @@ name: Docs
 on:
   push:
     branches: [main]
-    paths: [docs/**, .github/workflows/docs.yml]
+    paths: [docs/**, benchmark/**, .github/workflows/docs.yml]
+  # A pull request only builds the site, which catches broken links and pages; main deploys it.
+  # The docs show figures from the benchmarks.
+  pull_request:
+    paths: [docs/**, benchmark/**, .github/workflows/docs.yml]
   workflow_dispatch:
 
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request' && format('docs-{0}', github.ref) || 'pages' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -29,11 +33,13 @@ jobs:
           yarn install --frozen-lockfile
           yarn build
       - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'pull_request'
         with:
           path: docs/build
 
   deploy:
     needs: build
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       pages: write
