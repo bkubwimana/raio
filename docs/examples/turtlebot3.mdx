@@ -1,0 +1,92 @@
+---
+sidebar_position: 2
+title: TurtleBot3
+description: TurtleBot3 navigation with Nav2 on Raio and ROS 2 in Gazebo.
+---
+
+import useBaseUrl from "@docusaurus/useBaseUrl";
+
+A TurtleBot3 Waffle drives to two goals in Gazebo Harmonic. Both runs use
+the same world, robot, map, starting pose, and goals. The Raio application
+runs the Nav2 **NavigateToPose** tree with the upstream AMCL, NavFn, and
+MPPI algorithms, live costmaps, velocity smoothing, collision monitoring,
+and recovery actions. The ROS 2 reference runs Nav2 1.3.14 on Jazzy.
+
+## Watch the route
+
+The videos show actual Gazebo runs at 2× speed with the same follow camera.
+
+<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 340px), 1fr))", gap: "1rem" }}>
+  <figure style={{ margin: 0 }}>
+    <video
+      aria-label="TurtleBot3 completing the two goals with Nav2 on Raio"
+      controls loop muted playsInline preload="metadata"
+      poster={useBaseUrl("media/turtlebot3/raio-nav2-follow.png")}
+      src={useBaseUrl("media/turtlebot3/raio-nav2-follow-2x.mp4")}
+      style={{ width: "100%" }}
+    />
+    <figcaption>Nav2 on Raio</figcaption>
+  </figure>
+  <figure style={{ margin: 0 }}>
+    <video
+      aria-label="TurtleBot3 completing the two goals with stock Nav2 on ROS 2"
+      controls loop muted playsInline preload="metadata"
+      poster={useBaseUrl("media/turtlebot3/stock-nav2-follow.png")}
+      src={useBaseUrl("media/turtlebot3/stock-nav2-follow-2x.mp4")}
+      style={{ width: "100%" }}
+    />
+    <figcaption>Stock Nav2 on ROS 2</figcaption>
+  </figure>
+</div>
+
+The paths below use the position estimates recorded for the videos. Dots
+mark where each navigator reported success. Dashed circles show the 25 cm
+position tolerance around each goal.
+
+![Estimated TurtleBot3 paths on the saved map. Both runs complete both goals.](./assets/turtlebot3-routes.png)
+
+## Results
+
+Both stacks ran three alternating headless trials in a three-CPU container
+on the same Intel Core i7-8700 host. Times are medians of the two goal durations
+added together, from submission through success after initialization.
+Simulated time comes from the Gazebo world clock.
+
+| Stack | Goals reached | Simulated time (s) | Elapsed time (s) | Distance by wheel odometry (m) |
+| --- | ---: | ---: | ---: | ---: |
+| Nav2 on Raio | 6/6 | 17.18 | 17.18 | 5.91 |
+| Stock Nav2 on ROS 2 | 6/6 | 17.36 | 19.78 | 5.97 |
+
+These are route measurements. Elapsed time includes how quickly Gazebo
+advances under each stack's process load. Gazebo advanced at a median of
+1.00 simulated seconds per elapsed second on Raio and 0.87 on ROS 2 in
+these trials.
+
+## Node graphs
+
+Raio reads the Gazebo clock, LiDAR, and wheel odometry directly. TF2 aligns
+scans with odometry, AMCL estimates the pose on the map, and Nav2 updates
+the global and rolling local costmaps from the live scans. The behavior tree
+calls NavFn and MPPI. The velocity smoother and collision monitor process
+the commands before Gazebo receives them.
+
+![The live Raio node graph with labeled sensor, pose, costmap, recovery, and motor connections.](./assets/turtlebot3-nav2-raio-layout.svg)
+
+<details open>
+<summary>Raio-generated port diagram</summary>
+
+![Raio graph from the live application with Gazebo, AMCL, layered costmaps, the behavior tree and action servers, velocity smoothing, and collision monitoring.](./assets/turtlebot3-nav2-raio-nodes.svg)
+
+</details>
+
+The ROS 2 graph shows the route's principal topics and actions captured
+from the running Nav2 reference.
+
+![ROS 2 topic and action connections observed in the running Nav2 reference.](./assets/turtlebot3-nav2-ros-nodes.svg)
+
+The example covers the two-goal **NavigateToPose** mission, including the
+tree's clear-costmap, spin, wait, and backup branches. Recovery actions
+were exercised separately. Waypoint following, route-server navigation,
+and docking are outside this example.
+
+[Run the TurtleBot3 example](https://github.com/raio-robotics/raio-examples/tree/main/turtlebot3)
