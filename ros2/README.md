@@ -2,12 +2,14 @@
 
 ROS 2 topics as inputs of raio nodes. A `RosInput` subscribes with ROS 2's C client library (`rcl`) on a thread inside the node's process and sends each message to the node's `Action` as a physical event. Messages are serialized ROS bytes (CDR), and the type support is loaded by name, so any installed message type works without generated code.
 
+Messages are not copied: ROS takes each one into one of 8 buffers that it reuses, and the node borrows that buffer until it drops the message (`message.bytes()`). If the node holds all 8, for example while messages queue behind a slow task, the next ones are copied until buffers come back.
+
 This is P0 of the bridge design (inbound, Rust). It is not part of the raio workspace, because it builds only where ROS 2 is installed.
 
 ```rust
-let input = RosInput::start("/camera", "sensor_msgs/msg/Image", Qos::default(), self.images.handle())?;
+let input = RosInput::start("/camera", "sensor_msgs/msg/Image", Options::default(), self.images.handle())?;
 while let Some((message, _)) = self.images.wait().await {
-    // message.bytes is the CDR message; message.taken_ns is when ROS handed it over.
+    // message.bytes() is the CDR message; message.taken_ns is when ROS handed it over.
 }
 ```
 

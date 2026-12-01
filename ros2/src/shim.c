@@ -2,8 +2,13 @@
 //
 // The type support is loaded by name at runtime from lib<package>__rosidl_typesupport_c.so, so
 // no message type needs code generated for it. Rust calls these functions through raio-ros2.
+//
+// Messages are taken into a ring of buffers that rmw keeps and reuses. A taken buffer is loaned
+// to the caller until it releases it, from any thread; while every buffer is on loan, messages
+// are taken into a scratch buffer that the next take overwrites.
 
 #include <dlfcn.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,12 +19,18 @@
 #include <rmw/serialized_message.h>
 #include <rosidl_runtime_c/message_type_support_struct.h>
 
+#define RAIO_ROS_SLOTS 8
+
 typedef struct raio_ros_subscription {
   rcl_context_t context;
   rcl_node_t node;
   rcl_subscription_t subscription;
   rcl_wait_set_t wait_set;
-  rcl_serialized_message_t message;
+  // RAIO_ROS_SLOTS loanable buffers, then the scratch buffer.
+  rcl_serialized_message_t buffers[RAIO_ROS_SLOTS + 1];
+  atomic_int loaned[RAIO_ROS_SLOTS];
+  int next;     // The buffer to try first at the next take.
+  int buffers_ready;  // How many buffers `raio_ros_open` initialized.
   int stage;  // How far `raio_ros_open` got, so that `raio_ros_close` undoes only that.
 } raio_ros_subscription;
 
@@ -60,7 +71,7 @@ static void ignore(int result) { (void)result; }
 
 void raio_ros_close(raio_ros_subscription *s) {
   if (s == NULL) return;
-  if (s->stage >= 5) ignore(rmw_serialized_message_fini(&s->message));
+  for (int i = 0; i < s->buffers_ready; i++) ignore(rmw_serialized_message_fini(&s->buffers[i]));
   if (s->stage >= 4) ignore(rcl_wait_set_fini(&s->wait_set));
   if (s->stage >= 3) ignore(rcl_subscription_fini(&s->subscription, &s->node));
   if (s->stage >= 2) ignore(rcl_node_fini(&s->node));
@@ -128,25 +139,47 @@ raio_ros_subscription *raio_ros_open(const char *node_name, const char *topic, c
   }
   s->stage = 4;
 
-  s->message = rmw_get_zero_initialized_serialized_message();
-  if (rmw_serialized_message_init(&s->message, 0, &allocator) != RMW_RET_OK) {
-    snprintf(error, size, "cannot allocate the message buffer");
-    raio_ros_close(s);
-    return NULL;
+  for (int i = 0; i <= RAIO_ROS_SLOTS; i++) {
+    s->buffers[i] = rmw_get_zero_initialized_serialized_message();
+    if (rmw_serialized_message_init(&s->buffers[i], 0, &allocator) != RMW_RET_OK) {
+      snprintf(error, size, "cannot allocate the message buffers");
+      raio_ros_close(s);
+      return NULL;
+    }
+    s->buffers_ready = i + 1;
   }
-  s->stage = 5;
   return s;
 }
 
+// The first buffer that is not on loan, or the scratch buffer if every one is.
+static int free_buffer(raio_ros_subscription *s) {
+  for (int i = 0; i < RAIO_ROS_SLOTS; i++) {
+    int slot = (s->next + i) % RAIO_ROS_SLOTS;
+    if (!atomic_load_explicit(&s->loaned[slot], memory_order_acquire)) return slot;
+  }
+  return RAIO_ROS_SLOTS;
+}
+
 // Take the next message, waiting up to `timeout_ns` for one. Return 1 and point `data` at its
-// serialized bytes, valid until the next call; 0 if none arrived in time; -1 on an error.
-int raio_ros_take(raio_ros_subscription *s, int64_t timeout_ns, const uint8_t **data,
+// serialized bytes; 0 if none arrived in time; -1 on an error. `slot` is the loaned buffer,
+// which stays valid until `raio_ros_release`, or -1 for the scratch buffer, which stays valid
+// until the next take. Only one thread takes at a time.
+int raio_ros_take(raio_ros_subscription *s, int64_t timeout_ns, int *slot, const uint8_t **data,
                   size_t *length, char *error, size_t size) {
   for (int attempt = 0; attempt < 2; attempt++) {
-    rcl_ret_t ret = rcl_take_serialized_message(&s->subscription, &s->message, NULL, NULL);
+    int buffer = free_buffer(s);
+    rcl_serialized_message_t *message = &s->buffers[buffer];
+    rcl_ret_t ret = rcl_take_serialized_message(&s->subscription, message, NULL, NULL);
     if (ret == RCL_RET_OK) {
-      *data = s->message.buffer;
-      *length = s->message.buffer_length;
+      *data = message->buffer;
+      *length = message->buffer_length;
+      if (buffer == RAIO_ROS_SLOTS) {
+        *slot = -1;
+      } else {
+        atomic_store_explicit(&s->loaned[buffer], 1, memory_order_release);
+        s->next = (buffer + 1) % RAIO_ROS_SLOTS;
+        *slot = buffer;
+      }
       return 1;
     }
     if (ret != RCL_RET_SUBSCRIPTION_TAKE_FAILED) {
@@ -167,4 +200,9 @@ int raio_ros_take(raio_ros_subscription *s, int64_t timeout_ns, const uint8_t **
     }
   }
   return 0;
+}
+
+// Return a loaned buffer, from any thread; the next takes may reuse it.
+void raio_ros_release(raio_ros_subscription *s, int slot) {
+  atomic_store_explicit(&s->loaned[slot], 0, memory_order_release);
 }

@@ -1,6 +1,9 @@
 //! Trace a ROS 2 Image topic through a raio node, for the P0 measurement
 //! (benchmark/results/ros2-p0-*). Configured by the environment:
 //! `TRACE_TOPIC`, `TRACE_COUNT` and `TRACE_OUT`, a directory that must not exist yet.
+//! `TRACE_COPY=1` copies every message instead of borrowing ROS buffers, as P0 did.
+//! `TRACE_DELAY_MS` blocks the node that long after each of the first 20 messages, so that
+//! queued messages hold every buffer and later ones must be copied.
 //!
 //! For each message it records when ROS handed it over, when the node's task received it, and
 //! when the task had read the header (stamp and frame id) and found the pixel data: the work a
@@ -10,7 +13,7 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use raio::app::{Action, App, Assignment, Builder, Ports, node};
-use raio_ros2::{Qos, RosInput, RosMessage, monotonic_ns};
+use raio_ros2::{Options, RosInput, RosMessage, monotonic_ns};
 use sha2::{Digest, Sha256};
 
 #[derive(Ports)]
@@ -37,7 +40,9 @@ fn read_image(cdr: &[u8]) -> (i64, String, &[u8]) {
 #[node]
 impl Recorder {
     fn new(builder: &mut Builder) -> Self {
-        Self { images: builder.action() }
+        Self {
+            images: builder.action(),
+        }
     }
 
     #[task]
@@ -45,25 +50,40 @@ impl Recorder {
         let topic = std::env::var("TRACE_TOPIC").unwrap();
         let count: usize = std::env::var("TRACE_COUNT").unwrap().parse().unwrap();
         let out = PathBuf::from(std::env::var("TRACE_OUT").unwrap());
-        let input = RosInput::start(&topic, "sensor_msgs/msg/Image", Qos::default(), self.images.handle())
-            .unwrap_or_else(|error| panic!("{error}"));
+        let options = Options {
+            loan: std::env::var_os("TRACE_COPY").is_none(),
+            ..Options::default()
+        };
+        let input = RosInput::start(
+            &topic,
+            "sensor_msgs/msg/Image",
+            options,
+            self.images.handle(),
+        )
+        .unwrap_or_else(|error| panic!("{error}"));
+        let delay: u64 = std::env::var("TRACE_DELAY_MS").map_or(0, |ms| ms.parse().unwrap());
         let mut rows = String::new();
-        for _ in 0..count {
+        for index in 0..count {
             let (message, _) = self.images.wait().await.expect("the ROS input closed");
             let receipt = monotonic_ns();
-            let (stamp, frame_id, pixels) = read_image(&message.bytes);
+            let (stamp, frame_id, pixels) = read_image(message.bytes());
             let decoded = monotonic_ns();
             assert!(!pixels.is_empty());
-            let digest = Sha256::digest(&message.bytes);
+            let digest = Sha256::digest(message.bytes());
+            if index < 20 {
+                std::thread::sleep(std::time::Duration::from_millis(delay));
+            }
             let mut sha = String::new();
             for byte in digest {
                 write!(sha, "{byte:02x}").unwrap();
             }
             writeln!(
                 rows,
-                r#"{{"stamp_ns": {stamp}, "frame_id": "{frame_id}", "ingress_ns": {}, "receipt_ns": {receipt}, "decoded_ns": {decoded}, "bytes": {}, "sha256": "{sha}"}}"#,
+                r#"{{"stamp_ns": {stamp}, "frame_id": "{frame_id}", "ingress_ns": {}, "receipt_ns": {receipt}, "decoded_ns": {decoded}, "sent_ns": {}, "loaned": {}, "bytes": {}, "sha256": "{sha}"}}"#,
                 message.taken_ns,
-                message.bytes.len()
+                message.sent_ns,
+                message.is_loaned(),
+                message.bytes().len()
             )
             .unwrap();
         }

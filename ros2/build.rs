@@ -8,7 +8,12 @@ fn main() {
     // A sourced ROS environment lists its prefixes; /opt/ros/<distro> is the usual one.
     let prefix = std::env::var("AMENT_PREFIX_PATH")
         .ok()
-        .and_then(|paths| paths.split(':').map(PathBuf::from).find(|p| p.join("include/rcl").exists()))
+        .and_then(|paths| {
+            paths
+                .split(':')
+                .map(PathBuf::from)
+                .find(|p| p.join("include/rcl").exists())
+        })
         .or_else(|| {
             let distro = std::env::var("ROS_DISTRO").ok()?;
             Some(PathBuf::from(format!("/opt/ros/{distro}")))
