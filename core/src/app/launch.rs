@@ -9,11 +9,14 @@ use std::time::Duration;
 use super::interrupt;
 use super::run::Assignment;
 use crate::coordinator::{self, CoordinatorHandle, Failure, Graph};
+use crate::diagram::Diagram;
+use crate::introspect::{AppEntry, NodeProcess, Registry};
 use crate::node::NodeId;
 
 /// Start this program once for each node, wire the nodes through a coordinator, and wait
-/// until the app has ended. A node that fails ends the app.
-pub(super) fn launch(graph: Graph) {
+/// until the app has ended. A node that fails ends the app. The registry lists the app while it
+/// runs.
+pub(super) fn launch(graph: Graph, diagram: &Diagram) {
     let exe = std::env::current_exe().unwrap();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let nodes = graph.nodes;
@@ -37,6 +40,15 @@ pub(super) fn launch(graph: Graph) {
             (node_id, child.unwrap())
         })
         .collect();
+    let processes = children.iter().map(|(&id, child)| NodeProcess {
+        id,
+        pid: child.id(),
+    });
+    let entry = AppEntry::new(&endpoint, processes.collect(), diagram);
+    // Tools cannot list an app that failed to register, but the app runs the same.
+    let _registration = Registry::default()
+        .register(&entry)
+        .inspect_err(|error| eprintln!("raio: cannot register the app: {error}"));
     report_exits(&mut children, &coordinator, &handle);
     let outcome = coordinator
         .join()
