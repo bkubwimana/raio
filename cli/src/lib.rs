@@ -16,8 +16,11 @@ use raio::introspect::{self, AppEntry, Description, Registry};
 
 /// Inspect and control raio apps.
 #[derive(Parser, Debug)]
-#[command(name = "raio", version = raio::VERSION, propagate_version = true)]
+#[command(name = "raio", version = raio::VERSION, disable_version_flag = true)]
 struct Cli {
+    /// Print version
+    #[arg(short = 'V', short_alias = 'v', long, action = clap::ArgAction::Version)]
+    version: Option<bool>,
     #[command(subcommand)]
     command: Commands,
 }
@@ -153,6 +156,10 @@ fn running_app(pid: u32) -> Result<AppEntry> {
 /// Run a program, or a Python file, with `RAIO_DESCRIBE` set, and read what it writes. The
 /// program's own output goes to standard error, so it never mixes with the description.
 fn describe_program(target: &str, args: &[OsString]) -> Result<Description> {
+    // A program without a path is looked up on PATH; a file must exist.
+    if (target.ends_with(".py") || target.contains('/')) && !Path::new(target).is_file() {
+        return Err(format!("{target}: no such file"));
+    }
     let mut command = if target.ends_with(".py") {
         let python = std::env::var_os("RAIO_PYTHON").unwrap_or_else(|| "python3".into());
         let mut command = Command::new(python);
@@ -173,7 +180,14 @@ fn describe_program(target: &str, args: &[OsString]) -> Result<Description> {
     let read = std::fs::read(&file);
     let _ = std::fs::remove_file(&file);
     if !status.success() {
-        return Err(format!("{target} exited with {status}"));
+        let code = status
+            .code()
+            .map_or_else(|| status.to_string(), |c| format!("code {c}"));
+        let mut message = format!("{target} failed before running an app (exit {code})");
+        if target.ends_with(".py") {
+            message += "; RAIO_PYTHON names the Python that has raio-py installed";
+        }
+        return Err(message);
     }
     let bytes = read.map_err(|_| format!("{target} ended without running an app"))?;
     let description: Description =

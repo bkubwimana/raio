@@ -122,3 +122,15 @@ fn graph_reports_a_program_that_runs_no_app() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("ended without running an app"));
 }
+
+#[test]
+fn graph_reports_a_missing_file_and_version_takes_v() {
+    let dir = runtime_dir("missing");
+    let output = raio(&dir, &["graph", "missing.py"]);
+    assert!(!output.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        "raio: missing.py: no such file\n"
+    );
+    assert!(stdout(&raio(&dir, &["-v"])).starts_with("raio 0."));
+}
