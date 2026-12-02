@@ -1,6 +1,6 @@
 # raio-ros2 (prototype)
 
-ROS 2 topics as inputs of raio nodes. A `RosInput` subscribes with ROS 2's C client library (`rcl`) on a thread inside the node's process and sends each message to the node's `Action` as a physical event. Messages are serialized ROS bytes (CDR), and the type support is loaded by name, so any installed message type works without generated code.
+ROS 2 topics as inputs of raio nodes. A `RosInput` subscribes with ROS 2's C client library (`rcl`) inside the node's process and sends each message to the node's `Action` as a physical event. The middleware calls back from its own thread when a message arrives, and the input takes the message there, so each message wakes one sleeping thread (the node's), as in rclcpp. Middleware without that callback gets a thread of the input's own instead. Messages are serialized ROS bytes (CDR), and the type support is loaded by name, so any installed message type works without generated code.
 
 Messages are not copied: ROS takes each one into one of 8 buffers that it reuses, and the node borrows that buffer until it drops the message (`message.bytes()`). If the node holds all 8, for example while messages queue behind a slow task, the next ones are copied until buffers come back.
 

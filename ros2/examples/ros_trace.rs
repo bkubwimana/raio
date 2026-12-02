@@ -2,6 +2,8 @@
 //! (benchmark/results/ros2-p0-*). Configured by the environment:
 //! `TRACE_TOPIC`, `TRACE_COUNT` and `TRACE_OUT`, a directory that must not exist yet.
 //! `TRACE_COPY=1` copies every message instead of borrowing ROS buffers, as P0 did.
+//! `TRACE_THREAD=1` takes messages on a thread of the input's own instead of in the middleware's
+//! callback, as P0 and P0.1 did.
 //! `TRACE_DELAY_MS` blocks the node that long after each of the first 20 messages, so that
 //! queued messages hold every buffer and later ones must be copied.
 //!
@@ -52,6 +54,7 @@ impl Recorder {
         let out = PathBuf::from(std::env::var("TRACE_OUT").unwrap());
         let options = Options {
             loan: std::env::var_os("TRACE_COPY").is_none(),
+            callback: std::env::var_os("TRACE_THREAD").is_none(),
             ..Options::default()
         };
         let input = RosInput::start(
@@ -61,6 +64,12 @@ impl Recorder {
             self.images.handle(),
         )
         .unwrap_or_else(|error| panic!("{error}"));
+        let callback = input.uses_callback();
+        std::fs::write(
+            out.join("input.json"),
+            format!(r#"{{"callback": {callback}}}"#),
+        )
+        .unwrap();
         let delay: u64 = std::env::var("TRACE_DELAY_MS").map_or(0, |ms| ms.parse().unwrap());
         let mut rows = String::new();
         for index in 0..count {

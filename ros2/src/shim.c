@@ -6,6 +6,9 @@
 // Messages are taken into a ring of buffers that rmw keeps and reuses. A taken buffer is loaned
 // to the caller until it releases it, from any thread; while every buffer is on loan, messages
 // are taken into a scratch buffer that the next take overwrites.
+//
+// A subscription either waits for messages itself (`raio_ros_take` with a timeout) or lets the
+// middleware call back when one arrives (`raio_ros_on_message`), so that no thread of ours waits.
 
 #include <dlfcn.h>
 #include <stdatomic.h>
@@ -160,7 +163,7 @@ static int free_buffer(raio_ros_subscription *s) {
   return RAIO_ROS_SLOTS;
 }
 
-// Take the next message, waiting up to `timeout_ns` for one. Return 1 and point `data` at its
+// Take the next message, waiting up to `timeout_ns` for one, or not at all if it is 0. Return 1 and point `data` at its
 // serialized bytes; 0 if none arrived in time; -1 on an error. `slot` is the loaned buffer,
 // which stays valid until `raio_ros_release`, or -1 for the scratch buffer, which stays valid
 // until the next take. Only one thread takes at a time.
@@ -186,7 +189,7 @@ int raio_ros_take(raio_ros_subscription *s, int64_t timeout_ns, int *slot, const
       set_error(error, size, "cannot take a message");
       return -1;
     }
-    if (attempt == 1) return 0;
+    if (attempt == 1 || timeout_ns == 0) return 0;
     if (rcl_wait_set_clear(&s->wait_set) != RCL_RET_OK ||
         rcl_wait_set_add_subscription(&s->wait_set, &s->subscription, NULL) != RCL_RET_OK) {
       set_error(error, size, "cannot wait");
@@ -205,4 +208,20 @@ int raio_ros_take(raio_ros_subscription *s, int64_t timeout_ns, int *slot, const
 // Return a loaned buffer, from any thread; the next takes may reuse it.
 void raio_ros_release(raio_ros_subscription *s, int slot) {
   atomic_store_explicit(&s->loaned[slot], 0, memory_order_release);
+}
+
+// Have the middleware call `callback(user_data, count)` from its own thread when messages
+// arrive, or stop calling it if `callback` is NULL; once this returns NULL, no call is running.
+// Return 1 if set, 0 if the middleware does not support it, -1 on another error.
+int raio_ros_on_message(raio_ros_subscription *s, rcl_event_callback_t callback,
+                        const void *user_data, char *error, size_t size) {
+  rcl_ret_t ret = rcl_subscription_set_on_new_message_callback(&s->subscription, callback,
+                                                               user_data);
+  if (ret == RCL_RET_OK) return 1;
+  if (ret == RCL_RET_UNSUPPORTED) {
+    rcl_reset_error();
+    return 0;
+  }
+  set_error(error, size, "cannot set the message callback");
+  return -1;
 }
