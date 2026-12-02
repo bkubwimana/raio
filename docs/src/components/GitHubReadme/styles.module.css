@@ -2,3 +2,8 @@
 .readme :global(.anchor) {
   display: none;
 }
+
+/* A player keeps to the width of its column, as the image it replaces did. */
+.readme video {
+  max-width: 100%;
+}
