@@ -1,9 +1,10 @@
 //! A local shutdown request addressed to one launcher instance.
 
 use std::io::{self, Read, Write};
+use std::os::fd::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const CONFIRMED: u8 = 1;
 
@@ -64,10 +65,35 @@ pub(super) fn request(path: &Path, timeout: Duration) -> io::Result<()> {
 }
 
 fn wait_for_confirmation(mut socket: UnixStream, timeout: Duration) -> io::Result<()> {
-    if timeout.is_zero() {
-        socket.set_nonblocking(true)?;
-    } else {
-        socket.set_read_timeout(Some(timeout))?;
+    // Darwin rejects setting a socket timeout after the peer disconnects, even if its
+    // confirmation byte is still available to read.
+    let started = Instant::now();
+    let mut confirmation_socket = libc::pollfd {
+        fd: socket.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    loop {
+        let remaining = timeout.saturating_sub(started.elapsed());
+        let timeout_ms = libc::c_int::try_from(remaining.as_nanos().div_ceil(1_000_000))
+            .unwrap_or(libc::c_int::MAX);
+        // SAFETY: The socket owns the descriptor and the pollfd lives through this call.
+        let ready = unsafe { libc::poll(&mut confirmation_socket, 1, timeout_ms) };
+        if ready > 0 {
+            break;
+        }
+        if ready < 0 {
+            let error = io::Error::last_os_error();
+            if error.kind() != io::ErrorKind::Interrupted {
+                return Err(error);
+            }
+        }
+        if started.elapsed() >= timeout {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                format!("shutdown unconfirmed after {timeout:?}"),
+            ));
+        }
     }
     let mut response = [0];
     match socket.read_exact(&mut response) {
@@ -80,17 +106,6 @@ fn wait_for_confirmation(mut socket: UnixStream, timeout: Duration) -> io::Resul
             io::ErrorKind::UnexpectedEof,
             "launcher disconnected before confirming shutdown",
         )),
-        Err(error)
-            if matches!(
-                error.kind(),
-                io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-            ) =>
-        {
-            Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                format!("shutdown unconfirmed after {timeout:?}"),
-            ))
-        }
         Err(error) => Err(error),
     }
 }
@@ -105,5 +120,20 @@ mod tests {
         drop(launcher);
         let error = wait_for_confirmation(client, Duration::from_secs(5)).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
+    }
+
+    #[test]
+    fn confirmation_can_be_read_after_the_launcher_disconnects() {
+        let (mut launcher, client) = UnixStream::pair().unwrap();
+        launcher.write_all(&[CONFIRMED]).unwrap();
+        drop(launcher);
+        wait_for_confirmation(client, Duration::from_secs(5)).unwrap();
+    }
+
+    #[test]
+    fn missing_confirmation_reports_a_timeout() {
+        let (_launcher, client) = UnixStream::pair().unwrap();
+        let error = wait_for_confirmation(client, Duration::from_millis(10)).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
     }
 }
