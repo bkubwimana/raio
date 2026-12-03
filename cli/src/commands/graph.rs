@@ -34,6 +34,9 @@ pub(crate) fn run(args: Args) -> Result<()> {
         Ok(pid) => running_app(pid)?.description,
         Err(_) => describe_program(&args.target, &args.args)?,
     };
+    description
+        .validate()
+        .map_err(|error| format!("invalid app description: {error}"))?;
     if let Some(path) = &args.output {
         let written = Diagram::from(&description).write(path);
         return written.map_err(|e| format!("cannot write {}: {e}", path.display()));
@@ -59,8 +62,9 @@ fn describe_program(target: &str, args: &[OsString]) -> Result<Description> {
     } else {
         Command::new(executable(target))
     };
-    let file = std::env::temp_dir().join(format!("raio-describe-{}.json", std::process::id()));
-    let _ = std::fs::remove_file(&file);
+    let directory = introspect::private_temp_dir("raio-graph-")
+        .map_err(|error| format!("cannot create a temporary description directory: {error}"))?;
+    let file = directory.path().join("description.json");
     let status = command
         .args(args)
         .env(introspect::DESCRIBE, &file)
@@ -68,8 +72,6 @@ fn describe_program(target: &str, args: &[OsString]) -> Result<Description> {
         .stdout(io::stderr())
         .status()
         .map_err(|e| format!("cannot run {target}: {e}"))?;
-    let read = std::fs::read(&file);
-    let _ = std::fs::remove_file(&file);
     if !status.success() {
         let code = (status.code()).map_or_else(|| status.to_string(), |c| format!("code {c}"));
         let mut message = format!("{target} failed before running an app (exit {code})");
@@ -78,16 +80,11 @@ fn describe_program(target: &str, args: &[OsString]) -> Result<Description> {
         }
         return Err(message);
     }
-    let bytes = read.map_err(|_| format!("{target} ended without running an app"))?;
-    let description: Description =
-        serde_json::from_slice(&bytes).map_err(|e| format!("cannot read the description: {e}"))?;
-    if description.schema != introspect::SCHEMA {
-        let (schema, known) = (description.schema, introspect::SCHEMA);
-        return Err(format!(
-            "{target} wrote description schema {schema}, not {known}"
-        ));
-    }
-    Ok(description)
+    let bytes = std::fs::read(&file).map_err(|error| match error.kind() {
+        io::ErrorKind::NotFound => format!("{target} ended without running an app"),
+        _ => format!("cannot read the description from {target}: {error}"),
+    })?;
+    serde_json::from_slice(&bytes).map_err(|e| format!("cannot read the description: {e}"))
 }
 
 /// A program in the current directory is run by its path, as a shell would not.

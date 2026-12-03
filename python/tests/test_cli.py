@@ -1,4 +1,5 @@
 import json
+import os
 import signal
 import subprocess
 import sys
@@ -48,7 +49,7 @@ def app(tmp_path, monkeypatch):
 def raio(*args):
     """Run the raio command and return what it printed."""
     command = [sys.executable, "-m", "raio", *map(str, args)]
-    return subprocess.run(command, capture_output=True, text=True, check=True).stdout
+    return subprocess.run(command, capture_output=True, text=True, check=True, timeout=15).stdout
 
 
 def test_graph_describes_a_python_app_without_running_it(app):
@@ -60,17 +61,32 @@ def test_graph_describes_a_python_app_without_running_it(app):
     assert raio("ps").splitlines() == ["PID  NODES  UPTIME  COMMAND"]
 
 
-def test_a_running_python_app_is_listed_until_stop_ends_it(app):
-    running = subprocess.Popen([sys.executable, str(app)], stdout=subprocess.PIPE, text=True)
-    assert running.stdout.readline() == "started\n"
+@pytest.fixture
+def running_app(app):
+    running = subprocess.Popen(
+        [sys.executable, str(app)], stdout=subprocess.DEVNULL, start_new_session=True
+    )
+    try:
+        yield running
+    finally:
+        if running.poll() is None:
+            running.send_signal(signal.SIGINT)
+            try:
+                running.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                os.killpg(running.pid, signal.SIGKILL)
+                running.wait(timeout=5)
+
+
+def test_a_running_python_app_is_listed_until_stop_ends_it(running_app):
     deadline = time.monotonic() + 10
     while not (apps := json.loads(raio("ps", "--json"))):
         assert time.monotonic() < deadline, "the app never registered"
         time.sleep(0.02)
-    assert apps[0]["pid"] == running.pid
+    assert apps[0]["pid"] == running_app.pid
     assert [node["id"] for node in apps[0]["nodes"]] == [1, 2]
-    assert "Detector (node 2)" in raio("graph", running.pid)
-    raio("stop", running.pid)
+    assert "Detector (node 2)" in raio("graph", running_app.pid)
+    raio("stop", running_app.pid)
     # The launcher ends as it does on ^C, once its nodes have ended, and leaves the registry.
-    assert running.wait(timeout=10) == -signal.SIGINT
+    assert running_app.wait(timeout=10) == -signal.SIGINT
     assert json.loads(raio("ps", "--json")) == []

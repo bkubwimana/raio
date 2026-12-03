@@ -163,7 +163,7 @@ def _launch(nodes, coordinator, fast_forward, described):
         processes = [(node_id, child.pid) for node_id, child in children.items()]
         registration = core.register_app(coordinator.endpoint, *described, processes)
         try:
-            _report_exits(children, coordinator, reported)
+            _report_exits(children, coordinator, reported, registration)
         except KeyboardInterrupt as error:
             # On ^C every node runs its shutdown method at once and then ends by itself.
             interrupt = error
@@ -174,6 +174,7 @@ def _launch(nodes, coordinator, fast_forward, described):
         # The coordinator has given up on the nodes that went silent, so nothing waits for them.
         end_processes([children[node_id] for node_id in silent])
         statuses = {node_id: child.wait() for node_id, child in children.items()}
+        registration.finish()
     except BaseException:
         end_processes(children.values())  # A second ^C, or any other error, ends the nodes.
         raise
@@ -192,9 +193,11 @@ def _launch(nodes, coordinator, fast_forward, described):
         raise RuntimeError(f"node {node_id} ({type(nodes[node_id]).__name__}) {outcome}")
 
 
-def _report_exits(children, coordinator, reported):
+def _report_exits(children, coordinator, reported, registration=None):
     """Report the exit of each node's process to the coordinator, until it has ended the app."""
     while not coordinator.finished():
+        if registration is not None and registration.shutdown_requested():
+            raise KeyboardInterrupt
         for node_id, child in children.items():
             if node_id not in reported and child.poll() is not None:
                 coordinator.node_exited(node_id, child.returncode == 0)

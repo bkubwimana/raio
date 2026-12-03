@@ -7,9 +7,11 @@
 //! version, so a tool can refuse what a newer raio wrote.
 
 use std::fs;
-use std::io;
+use std::io::{self, Write};
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
@@ -17,6 +19,8 @@ use crate::coordinator::{Connection, PortId};
 use crate::diagram::{Diagram, DiagramNode, DiagramTask, PortKind};
 use crate::node::NodeId;
 use crate::time::Time;
+
+mod shutdown;
 
 /// The version of the description and of registry entries; a change that drops or changes a
 /// field raises it.
@@ -33,6 +37,56 @@ pub struct Description {
     /// The nodes in the order of their ids, which count from 1.
     pub nodes: Vec<NodeDescription>,
     pub connections: Vec<ConnectionDescription>,
+}
+
+impl Description {
+    /// Check the invariants used by the text and SVG renderers.
+    pub fn validate(&self) -> io::Result<()> {
+        let invalid = |message| io::Error::new(io::ErrorKind::InvalidData, message);
+        if self.schema != SCHEMA {
+            return Err(invalid(format!(
+                "description schema {} is not {SCHEMA}",
+                self.schema
+            )));
+        }
+        for (index, node) in self.nodes.iter().enumerate() {
+            if node.id != index + 1 {
+                return Err(invalid(format!(
+                    "expected node {}, found {}",
+                    index + 1,
+                    node.id
+                )));
+            }
+            for trigger in node
+                .tasks
+                .iter()
+                .flat_map(|task| task.triggers.iter().flatten())
+            {
+                let kind = node.ports.get(*trigger).map(|port| port.kind);
+                if !matches!(kind, Some(PortKind::Input | PortKind::Action)) {
+                    return Err(invalid(format!(
+                        "invalid trigger port {trigger} on node {}",
+                        node.id
+                    )));
+                }
+            }
+        }
+        for link in &self.connections {
+            for port in [link.from, link.to] {
+                let node = port
+                    .node
+                    .checked_sub(1)
+                    .and_then(|index| self.nodes.get(index));
+                if node.and_then(|node| node.ports.get(port.port)).is_none() {
+                    return Err(invalid(format!(
+                        "invalid port {} on node {}",
+                        port.port, port.node
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
@@ -125,7 +179,9 @@ impl From<&Description> for Diagram {
 
 /// The file that `RAIO_DESCRIBE` names, if a tool asked this program for its description.
 pub fn describe_requested() -> Option<PathBuf> {
-    std::env::var_os(DESCRIBE).map(PathBuf::from)
+    std::env::var_os(DESCRIBE)
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
 }
 
 /// Write the description of an app to a file.
@@ -138,7 +194,7 @@ pub fn write_description(path: impl AsRef<Path>, diagram: &Diagram) -> io::Resul
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 pub struct AppEntry {
     pub schema: u32,
-    /// The process of the launcher, which an interrupt shuts the app down through.
+    /// The process of the launcher.
     pub pid: u32,
     /// The program and its arguments, as the launcher was started.
     pub command: Vec<String>,
@@ -150,6 +206,9 @@ pub struct AppEntry {
     /// The process of each node.
     pub nodes: Vec<NodeProcess>,
     pub description: Description,
+    /// An endpoint owned by this launcher instance for coordinating shutdown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    shutdown_socket: Option<PathBuf>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
@@ -173,7 +232,19 @@ impl AppEntry {
             coordinator: coordinator.to_string(),
             nodes,
             description: Description::from(diagram),
+            shutdown_socket: None,
         }
+    }
+
+    /// Request shutdown and wait for the launcher to confirm it reaped its nodes.
+    pub fn stop(&self, timeout: Duration) -> io::Result<()> {
+        let path = self.shutdown_socket.as_ref().ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::Unsupported,
+                "launcher has no shutdown endpoint",
+            )
+        })?;
+        shutdown::request(path, timeout)
     }
 }
 
@@ -186,14 +257,12 @@ pub fn runtime_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR") {
         return PathBuf::from(dir).join("raio");
     }
-    // SAFETY: getuid has no preconditions and cannot fail.
-    let uid = unsafe { libc::getuid() };
-    std::env::temp_dir().join(format!("raio-{uid}"))
+    std::env::temp_dir().join(format!("raio-{}", effective_uid()))
 }
 
 /// The registry of running apps: one file per launcher, named after its process id.
 pub struct Registry {
-    dir: PathBuf,
+    root: PathBuf,
 }
 
 impl Default for Registry {
@@ -205,34 +274,87 @@ impl Default for Registry {
 impl Registry {
     pub fn at(runtime_dir: impl Into<PathBuf>) -> Self {
         Self {
-            dir: runtime_dir.into().join("apps"),
+            root: runtime_dir.into(),
         }
     }
 
-    fn path(&self, pid: u32) -> PathBuf {
-        self.dir.join(format!("{pid}.json"))
+    fn directory(&self, create: bool) -> io::Result<PathBuf> {
+        let root = std::path::absolute(&self.root)?;
+        let (parent, name) = root.parent().zip(root.file_name()).ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "registry must name a private directory",
+            )
+        })?;
+        let parent = trusted_directory(parent, create)?;
+        let root = parent.join(name);
+        private_directory(&root, create)?;
+        let apps = root.join("apps");
+        private_directory(&apps, create)?;
+        Ok(apps)
     }
 
     /// Add an app; the returned registration removes it again when dropped.
-    pub fn register(&self, entry: &AppEntry) -> io::Result<Registration> {
-        create_private_dir(&self.dir)?;
-        let path = self.path(entry.pid);
+    pub fn register(&self, mut entry: AppEntry) -> io::Result<Registration> {
+        let directory = self.directory(true)?;
+        let shutdown = shutdown::Listener::new()?;
+        entry.shutdown_socket = Some(shutdown.path());
+        let path = directory.join(format!("{}.json", entry.pid));
         // A reader never sees a partly written entry.
-        let partial = path.with_extension("json.partial");
-        fs::write(&partial, serde_json::to_vec_pretty(entry)?)?;
-        fs::rename(&partial, &path)?;
-        Ok(Registration { path })
+        let mut partial = tempfile::NamedTempFile::new_in(&directory)?;
+        lock(partial.as_file(), libc::LOCK_EX)?;
+        partial.write_all(&serde_json::to_vec_pretty(&entry)?)?;
+        let _registry = lock_registry(&directory)?;
+        let entry_file = partial.persist(&path)?;
+        Ok(Registration {
+            path,
+            shutdown,
+            _entry_file: entry_file,
+        })
     }
 
     /// The entry of the app whose launcher has this process id, if it still runs.
     pub fn find(&self, pid: u32) -> io::Result<Option<AppEntry>> {
-        let path = self.path(pid);
+        match self.directory(false) {
+            Ok(directory) => Self::find_in(&directory, pid),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn find_in(directory: &Path, pid: u32) -> io::Result<Option<AppEntry>> {
+        let path = directory.join(format!("{pid}.json"));
         if !is_alive(pid) {
-            let _ = fs::remove_file(&path);
             return Ok(None);
         }
-        match fs::read(&path) {
-            Ok(bytes) => read_entry(&bytes).map(Some),
+        let file = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(&path);
+        match file {
+            Ok(mut file) if file.metadata()?.is_file() => {
+                let entry = read_entry(&mut file)?;
+                if entry.pid != pid {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "registry PID mismatch",
+                    ));
+                }
+                // The launcher owns an exclusive lock for the life of this record. PID reuse
+                // cannot make a released record live again.
+                if entry.shutdown_socket.is_some() {
+                    match lock(&file, libc::LOCK_SH | libc::LOCK_NB) {
+                        Ok(()) => return Ok(None),
+                        Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+                        Err(error) => return Err(error),
+                    }
+                }
+                Ok(Some(entry))
+            }
+            Ok(_) => Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "registry entry is not a file",
+            )),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(error),
         }
@@ -241,17 +363,31 @@ impl Registry {
     /// The running apps, oldest first. An entry whose launcher has exited is removed, and one
     /// that cannot be read is skipped.
     pub fn list(&self) -> io::Result<Vec<AppEntry>> {
-        let files = match fs::read_dir(&self.dir) {
-            Ok(files) => files,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        let directory = match self.directory(false) {
+            Ok(directory) => directory,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(vec![]),
             Err(error) => return Err(error),
         };
-        let pids = files.filter_map(|file| {
-            let name = file.ok()?.file_name();
-            name.to_str()?.strip_suffix(".json")?.parse::<u32>().ok()
-        });
-        let found = pids.filter_map(|pid| self.find(pid).ok().flatten());
-        let mut apps: Vec<AppEntry> = found.collect();
+        let entries: Vec<_> = fs::read_dir(&directory)?.filter_map(Result::ok).collect();
+        let mut apps = vec![];
+        for file in entries {
+            let name = file.file_name();
+            let pid = name.to_str().and_then(|name| name.strip_suffix(".json"));
+            let Some(pid) = pid.and_then(|pid| pid.parse().ok()) else {
+                continue;
+            };
+            match Self::find_in(&directory, pid) {
+                Ok(Some(app)) => apps.push(app),
+                Ok(None) => {
+                    // A new launcher may have published this PID while the directory was read.
+                    let _registry = lock_registry(&directory)?;
+                    if matches!(Self::find_in(&directory, pid), Ok(None)) {
+                        let _ = fs::remove_file(file.path());
+                    }
+                }
+                Err(_) => {}
+            }
+        }
         apps.sort_by_key(|app| (app.started_ms, app.pid));
         Ok(apps)
     }
@@ -260,6 +396,21 @@ impl Registry {
 /// Removes an app's entry from the registry when dropped.
 pub struct Registration {
     path: PathBuf,
+    shutdown: shutdown::Listener,
+    _entry_file: fs::File,
+}
+
+impl Registration {
+    /// True once, when a CLI first asks this launcher to shut down.
+    pub fn shutdown_requested(&mut self) -> bool {
+        self.shutdown.requested()
+    }
+
+    /// Confirm shutdown after all of the app's node processes have been reaped.
+    pub fn finish(mut self) {
+        let _ = fs::remove_file(&self.path);
+        self.shutdown.confirm();
+    }
 }
 
 impl Drop for Registration {
@@ -268,31 +419,128 @@ impl Drop for Registration {
     }
 }
 
-fn read_entry(bytes: &[u8]) -> io::Result<AppEntry> {
+fn read_entry(file: &mut fs::File) -> io::Result<AppEntry> {
+    use std::io::Read;
     #[derive(Deserialize)]
     struct Versioned {
         schema: u32,
     }
+    let mut bytes = vec![];
+    file.read_to_end(&mut bytes)?;
     let invalid = |error| io::Error::new(io::ErrorKind::InvalidData, error);
-    let version: Versioned = serde_json::from_slice(bytes).map_err(invalid)?;
+    let version: Versioned = serde_json::from_slice(&bytes).map_err(invalid)?;
     if version.schema != SCHEMA {
         let message = format!("registry schema {} is not {SCHEMA}", version.schema);
         return Err(io::Error::new(io::ErrorKind::InvalidData, message));
     }
-    serde_json::from_slice(bytes).map_err(invalid)
+    serde_json::from_slice(&bytes).map_err(invalid)
 }
 
-/// Create a directory, and its parents, that only this user may enter.
+fn lock(file: &fs::File, operation: libc::c_int) -> io::Result<()> {
+    loop {
+        // SAFETY: file owns the descriptor throughout the lock operation.
+        if unsafe { libc::flock(file.as_raw_fd(), operation) } == 0 {
+            return Ok(());
+        }
+        let error = io::Error::last_os_error();
+        if error.kind() != io::ErrorKind::Interrupted {
+            return Err(error);
+        }
+    }
+}
+
+fn lock_registry(directory: &Path) -> io::Result<fs::File> {
+    let file = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(directory.join(".lock"))?;
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "registry lock is not a file",
+        ));
+    }
+    lock(&file, libc::LOCK_EX)?;
+    Ok(file)
+}
+
+/// Create a per-invocation directory with private permissions from the start.
+pub fn private_temp_dir(prefix: &str) -> io::Result<tempfile::TempDir> {
+    private_temp_dir_in(prefix, &std::env::temp_dir())
+}
+
+fn private_temp_dir_in(prefix: &str, parent: &Path) -> io::Result<tempfile::TempDir> {
+    tempfile::Builder::new()
+        .prefix(prefix)
+        .permissions(fs::Permissions::from_mode(0o700))
+        .tempdir_in(trusted_directory(parent, false)?)
+}
+
+fn effective_uid() -> u32 {
+    // SAFETY: geteuid has no preconditions and cannot fail.
+    unsafe { libc::geteuid() }
+}
+
+fn untrusted(dir: &Path) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        format!("untrusted directory {}", dir.display()),
+    )
+}
+
 fn create_private_dir(dir: &Path) -> io::Result<()> {
-    use std::os::unix::fs::DirBuilderExt;
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(dir)
+    match fs::DirBuilder::new().mode(0o700).create(dir) {
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+        result => result,
+    }
+}
+
+fn private_directory(dir: &Path, create: bool) -> io::Result<()> {
+    if create {
+        create_private_dir(dir)?;
+    }
+    let meta = fs::symlink_metadata(dir)?;
+    if !meta.is_dir() || meta.uid() != effective_uid() || meta.mode() & 0o077 != 0 {
+        return Err(untrusted(dir));
+    }
+    Ok(())
+}
+
+/// Resolve parent aliases such as macOS /var, then make sure the resolved path cannot be replaced
+/// by other users. Sticky shared directories may contain private, user-owned entries.
+fn trusted_directory(dir: &Path, create: bool) -> io::Result<PathBuf> {
+    let canonical = match dir.canonicalize() {
+        Ok(canonical) => canonical,
+        Err(error) if error.kind() == io::ErrorKind::NotFound && create => {
+            let (parent, name) = dir.parent().zip(dir.file_name()).ok_or(error)?;
+            let created = trusted_directory(parent, true)?.join(name);
+            private_directory(&created, true)?;
+            return Ok(created);
+        }
+        Err(error) => return Err(error),
+    };
+    let uid = effective_uid();
+    let ancestors: Vec<_> = canonical.ancestors().collect();
+    for ancestor in ancestors.into_iter().rev() {
+        let meta = fs::symlink_metadata(ancestor)?;
+        if !meta.is_dir()
+            || (meta.uid() != uid && meta.uid() != 0)
+            || (meta.mode() & 0o022 != 0 && meta.mode() & 0o1000 == 0)
+        {
+            return Err(untrusted(ancestor));
+        }
+    }
+    Ok(canonical)
 }
 
 /// True if a process with this id exists.
 pub fn is_alive(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
     let Ok(pid) = libc::pid_t::try_from(pid) else {
         return false;
     };
@@ -345,52 +593,94 @@ mod tests {
         let redrawn = Diagram::from(&read);
         assert_eq!(redrawn.nodes[1].name, "Sink");
         assert_eq!(redrawn.connections[0].delay, 5 * MS);
+        assert!(read.validate().is_ok());
     }
 
-    /// A registry in a fresh directory of its own.
-    fn registry(name: &str) -> (Registry, PathBuf) {
-        let dir = std::env::temp_dir().join(format!("raio-registry-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        (Registry::at(&dir), dir)
+    /// A registry in a private directory that is removed even if the test fails.
+    fn registry() -> (Registry, tempfile::TempDir) {
+        let dir = private_temp_dir("raio-registry-").unwrap();
+        (Registry::at(dir.path()), dir)
+    }
+
+    #[test]
+    fn a_description_with_an_invalid_reference_is_rejected() {
+        let mut description = Description::from(&diagram());
+        description.connections[0].to.node = 0;
+        assert!(
+            description
+                .validate()
+                .unwrap_err()
+                .to_string()
+                .contains("node 0")
+        );
     }
 
     #[test]
     fn a_registration_lists_this_app_until_it_is_dropped() {
-        let (registry, dir) = registry("listed");
-        let entry = AppEntry::new("127.0.0.1:1", vec![], &diagram());
-        let registration = registry.register(&entry).unwrap();
+        let (registry, _dir) = registry();
+        let mut entry = AppEntry::new("127.0.0.1:1", vec![], &diagram());
+        let registration = registry.register(entry.clone()).unwrap();
+        entry.shutdown_socket = Some(registration.shutdown.path());
         assert_eq!(registry.list().unwrap(), std::slice::from_ref(&entry));
         assert_eq!(registry.find(entry.pid).unwrap(), Some(entry));
         drop(registration);
         assert!(registry.list().unwrap().is_empty());
-        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn an_entry_whose_launcher_has_exited_is_removed() {
-        let (registry, dir) = registry("stale");
+        let (registry, _dir) = registry();
         let mut exited = std::process::Command::new("true").spawn().unwrap();
         exited.wait().unwrap();
         let mut entry = AppEntry::new("127.0.0.1:1", vec![], &diagram());
         entry.pid = exited.id();
-        std::mem::forget(registry.register(&entry).unwrap());
+        let path = registry
+            .directory(true)
+            .unwrap()
+            .join(format!("{}.json", entry.pid));
+        fs::write(&path, serde_json::to_vec(&entry).unwrap()).unwrap();
         assert!(registry.list().unwrap().is_empty());
-        assert!(
-            !dir.join("apps")
-                .join(format!("{}.json", entry.pid))
-                .exists()
-        );
-        fs::remove_dir_all(dir).unwrap();
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_stale_entry_is_pruned_even_if_its_pid_exists() {
+        let (registry, _dir) = registry();
+        let entry = AppEntry::new("127.0.0.1:1", vec![], &diagram());
+        let pid = entry.pid;
+        let registration = registry.register(entry).unwrap();
+        let path = registration.path.clone();
+        let stale_entry = fs::read(&path).unwrap();
+        drop(registration);
+        fs::write(&path, stale_entry).unwrap();
+        assert_eq!(registry.find(pid).unwrap(), None);
+        assert!(registry.list().unwrap().is_empty());
+        assert!(!path.exists());
     }
 
     #[test]
     fn an_entry_of_another_schema_is_refused() {
-        let (registry, dir) = registry("schema");
+        let (registry, _dir) = registry();
         let mut entry = AppEntry::new("127.0.0.1:1", vec![], &diagram());
         entry.schema = SCHEMA + 1;
-        let _registration = registry.register(&entry).unwrap();
-        let error = registry.find(entry.pid).unwrap_err();
+        let pid = entry.pid;
+        let _registration = registry.register(entry).unwrap();
+        let error = registry.find(pid).unwrap_err();
         assert!(error.to_string().contains("schema"), "{error}");
-        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn registry_refuses_a_nonprivate_directory_for_reads_and_writes() {
+        let (registry, dir) = registry();
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o755)).unwrap();
+        let entry = AppEntry::new("127.0.0.1:1", vec![], &diagram());
+        assert_eq!(
+            registry.find(entry.pid).unwrap_err().kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        assert_eq!(
+            registry.register(entry).err().unwrap().kind(),
+            io::ErrorKind::PermissionDenied
+        );
     }
 }

@@ -1,5 +1,6 @@
 //! The `raio` command against the `pipeline` example, with a registry of each test's own.
 
+use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Output};
 use std::time::{Duration, Instant};
@@ -30,18 +31,45 @@ fn stdout(output: &Output) -> String {
     String::from_utf8(output.stdout.clone()).unwrap()
 }
 
+/// Stop and reap the fixture even if registration or an assertion fails.
+struct Pipeline(Child);
+
+impl Drop for Pipeline {
+    fn drop(&mut self) {
+        if matches!(self.0.try_wait(), Ok(Some(_))) {
+            return;
+        }
+        let pid = libc::pid_t::try_from(self.0.id()).unwrap();
+        // SAFETY: This unreaped child is the launcher for the test's process group.
+        unsafe { libc::kill(pid, libc::SIGINT) };
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline {
+            if matches!(self.0.try_wait(), Ok(Some(_))) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // SAFETY: The fixture was started in its own process group.
+        unsafe { libc::kill(-pid, libc::SIGKILL) };
+        let _ = self.0.wait();
+    }
+}
+
 /// Start the pipeline and wait until the registry lists it.
-fn start_pipeline(dir: &PathBuf) -> Child {
+fn start_pipeline(dir: &PathBuf) -> Pipeline {
     let child = Command::new(example("pipeline"))
         .env("RAIO_RUNTIME_DIR", dir)
+        .env("RAIO_DESCRIBE", "")
+        .process_group(0)
         .spawn()
         .unwrap();
+    let pipeline = Pipeline(child);
     let deadline = Instant::now() + Duration::from_secs(10);
-    while !stdout(&raio(dir, &["ps"])).contains(&child.id().to_string()) {
+    while !stdout(&raio(dir, &["ps"])).contains(&pipeline.0.id().to_string()) {
         assert!(Instant::now() < deadline, "the pipeline never registered");
         std::thread::sleep(Duration::from_millis(20));
     }
-    child
+    pipeline
 }
 
 #[test]
@@ -88,7 +116,7 @@ fn graph_draws_a_diagram() {
 fn ps_lists_a_running_app_and_stop_ends_it() {
     let dir = runtime_dir("stop");
     let mut pipeline = start_pipeline(&dir);
-    let pid = pipeline.id().to_string();
+    let pid = pipeline.0.id().to_string();
     let listed = stdout(&raio(&dir, &["ps", "--json"]));
     let apps: serde_json::Value = serde_json::from_str(&listed).unwrap();
     assert_eq!(apps[0]["pid"].to_string(), pid);
@@ -97,7 +125,7 @@ fn ps_lists_a_running_app_and_stop_ends_it() {
     assert!(graph.contains("Detector (node 2)"), "{graph}");
     stdout(&raio(&dir, &["stop", &pid]));
     // The app shuts down as it does on ^C, which ends it successfully, and leaves the registry.
-    assert!(pipeline.wait().unwrap().success());
+    assert!(pipeline.0.wait().unwrap().success());
     assert_eq!(stdout(&raio(&dir, &["ps"])).lines().count(), 1);
     std::fs::remove_dir_all(dir).unwrap();
 }

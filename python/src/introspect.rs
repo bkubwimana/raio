@@ -21,6 +21,18 @@ struct Registration(Option<raio::introspect::Registration>);
 
 #[pymethods]
 impl Registration {
+    fn shutdown_requested(&mut self) -> bool {
+        self.0
+            .as_mut()
+            .is_some_and(raio::introspect::Registration::shutdown_requested)
+    }
+
+    fn finish(&mut self) {
+        if let Some(registration) = self.0.take() {
+            registration.finish();
+        }
+    }
+
     fn close(&mut self) {
         self.0.take();
     }
@@ -40,7 +52,7 @@ fn register_app(
         .map(|(id, pid)| NodeProcess { id, pid });
     let diagram = to_diagram(nodes, connections);
     let entry = AppEntry::new(coordinator, processes.collect(), &diagram);
-    let registration = Registry::default().register(&entry);
+    let registration = Registry::default().register(entry);
     let registration =
         registration.inspect_err(|e| eprintln!("raio: cannot register the app: {e}"));
     Registration(registration.ok())
